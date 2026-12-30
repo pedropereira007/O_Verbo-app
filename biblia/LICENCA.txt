@@ -1,0 +1,12 @@
+Biblica® Open Nova Bíblia Viva™
+Copyright © 2007, 2010 by Biblica, Inc.
+“Biblica” é uma marca registrada na Oficina de Patentes e Marcas dos Estados Unidos por Biblica, Inc. Usado com permissão.
+“Biblica” is a trademark registered in the United States Patent and Trademark Office by Biblica, Inc. Used with permission.
+
+Licença: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0
+The original Work by its copyright holders is available for free at www.biblica.com and open.bible.
+
+Fonte: https://ebible.org/details.php?id=poronbv (poronbv_usfm.zip, baixado em 30/12/2026)
+O que foi feito: o arquivo USFM virou JSON (ferramentas/preparar_biblia.py). O texto dos versículos não mudou;
+saíram as notas de rodapé, os títulos e a formatação. O arquivo nova-biblia-viva.json segue a mesma licença.

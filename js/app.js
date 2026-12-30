@@ -1,0 +1,906 @@
+import { todos, ler, gravar, gravarVarios, apagar } from "./guardar.js";
+import { icone } from "./icones.js";
+import { semAcento, protegido as e, textoDe, lerBlocos, montarBlocos, criarVersiculo, paragrafoVazio } from "./texto.js";
+import { lerReferencia, LIVROS } from "./biblia.js";
+import * as editor from "./editor.js";
+import * as escrituras from "./escrituras.js";
+import * as guia from "./guia.js";
+import * as relogio from "./relogio.js";
+import * as voz from "./voz.js";
+import * as viva from "./viva.js";
+import * as backup from "./backup.js";
+import { VERSAO } from "./versao.js";
+
+const $ = s => document.querySelector(s);
+const menu = $("#menu"), lista = $("#lista"), tela = $("#tela"), janela = $("#janela");
+const filtro = { estudos: "", anotacoes: "", situacao: "todos" };
+const lupa = { estudos: false, anotacoes: false, biblia: false }; // pesquisa aberta
+const SITUACOES = [["todos", "Todos"], ["andamento", "Em andamento"], ["prontos", "Prontos"]];
+let secao = "estudos"; // o que a lista mostra e onde o item aberto é guardado: "estudos" ou "anotacoes"
+let volta = "#/estudos"; // para onde o estudo volta: a lista ou o livro da Bíblia
+let atual = null, pendente = 0, fila = Promise.resolve();
+
+const PAGINAS = [["estudos", "livro", "Estudos"], ["anotacoes", "nota", "Anotações"], ["biblia", "escritura", "Bíblia"], ["ajustes", "ajustes", "Ajustes"]];
+
+// o topo é o mesmo em todas as telas: nome e, no canto, só o que muda o que se vê ali
+const botaoTopo = (acao, desenho, nome, ligado) => `<button class="so-icone${ligado ? " ligado" : ""}" data-acao="${acao}" aria-label="${nome}">${icone(desenho)}</button>`;
+const topo = (nome, botoes = "") => `<header><h1>${nome}</h1><div class="icones">${botoes}</div></header>`;
+const campoBusca = (id, valor, dica, nome) => `<label class="busca">${icone("busca")}<input id="${id}" type="search" value="${e(valor)}" placeholder="${dica}" aria-label="Pesquisar em ${nome}" autocomplete="off"></label>`;
+const botaoDaLupa = (acao, aberta) => `<button class="so-icone${aberta ? " ligado" : ""}" data-acao="${acao}" aria-expanded="${aberta}" aria-label="${aberta ? "Fechar a pesquisa" : "Pesquisar"}">${icone(aberta ? "mais" : "busca", aberta ? "fecha" : "")}</button>`;
+const etiquetaFiltro = (acao, nome) => `<button class="ativo" data-acao="${acao}" aria-label="Tirar o filtro ${nome}">${nome}${icone("mais", "fecha")}</button>`;
+
+function avisar(texto, desfazer) {
+  const a = $("#aviso");
+  a.textContent = texto;
+  if (desfazer) {
+    const b = document.createElement("button");
+    b.textContent = "Desfazer";
+    b.addEventListener("click", () => { a.textContent = ""; desfazer(); });
+    a.append(b);
+  }
+  clearTimeout(avisar.t);
+  avisar.t = setTimeout(() => { a.textContent = ""; }, desfazer ? 10000 : 4000);
+}
+
+// ---- guardar: espera uma pausa na digitação e grava na ordem
+const ehNota = () => secao === "anotacoes";
+const vazio = s => !s.titulo.trim() && ("texto" in s ? !s.texto.trim() : !s.base.trim() && !s.blocos.length && !s.etiquetas.length);
+const situacao = texto => { const s = $("#situacao"); if (s) s.textContent = texto; };
+
+function mudou() {
+  if (!atual || !$("#titulo")) return;
+  atual.titulo = $("#titulo").value;
+  if (ehNota()) atual.texto = $("#nota").value;
+  else { atual.base = $("#base").value; atual.blocos = lerBlocos($("#texto")); }
+  marcarMudanca();
+}
+function marcarMudanca() {
+  atual.mudado = Date.now();
+  situacao("Salvando…");
+  clearTimeout(pendente);
+  pendente = setTimeout(salvar, 400);
+}
+function salvar() {
+  clearTimeout(pendente);
+  if (!pendente || !atual) return fila;
+  pendente = 0;
+  const copia = structuredClone(atual), gaveta = secao;
+  if (vazio(copia) && !copia.guardado) { situacao(""); return fila; }
+  if (!copia.guardado) navigator.storage?.persist?.().catch(() => {}); // pede ao navegador para não apagar os estudos sozinho
+  copia.guardado = atual.guardado = true;
+  fila = fila.then(() => gravar(copia, gaveta)).then(() => { if (!pendente) situacao("Salvo"); mostrarLista(); },
+    () => { situacao("Não salvou"); avisar("Não consegui guardar. Copie seu texto antes de sair."); });
+  return fila;
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) { voz.largar(); salvar(); } });
+addEventListener("pagehide", salvar);
+
+// ---- telas
+// a bolha de vidro marca a tela aberta e desliza de um ícone para o outro
+function mostrarMenu(pagina) {
+  const antes = menu.querySelector(".bolha")?.getBoundingClientRect();
+  menu.innerHTML = `<h1>O Verbo</h1>${PAGINAS.map(([id, i, nome]) =>
+    `<a href="#/${id}" ${id === pagina ? 'aria-current="page"><span class="bolha"></span' : ""}><i>${icone(i)}</i>${nome}</a>`).join("")}
+    <div class="leque"><div class="opcoes" role="group" aria-label="O que criar">${CRIAR.map(([rota, i, nome]) => `<a href="#/${rota}"><span>${nome}</span><i>${icone(i)}</i></a>`).join("")}</div>
+    <button class="novo" data-acao="criar" aria-label="Criar" aria-expanded="false">${icone("mais")}<span>Novo</span></button></div>`;
+  const bolha = menu.querySelector(".bolha"), dx = antes?.width && bolha ? antes.left - bolha.getBoundingClientRect().left : 0;
+  if (Math.abs(dx) < 2 || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+  bolha.animate([
+    { transform: `translateX(${dx}px)` },
+    { transform: `translateX(${dx * .35}px) scale(1.3, .86)`, offset: .4 },
+    { transform: `translateX(${dx * -.04}px) scale(.95, 1.07)`, offset: .75 },
+    { transform: "none" }], { duration: 460, easing: "ease-out" });
+}
+// o + abre as opções em leque, como no Money
+const CRIAR = [["novo", "livro", "Estudo"], ["novo/roteiro", "lista", "Estudo com roteiro"], ["nova", "nota", "Anotação"], ["nova/falar", "microfone", "Anotar falando"]];
+function abrirLeque(sim) {
+  const l = $(".leque");
+  if (!l || l.classList.contains("aberto") === sim) return;
+  l.classList.toggle("aberto", sim);
+  l.querySelector(".novo").setAttribute("aria-expanded", sim);
+  (sim ? l.querySelector(".opcoes a") : l.querySelector(".novo")).focus({ preventScroll: true });
+}
+document.addEventListener("keydown", ev => {
+  if (ev.key === "Escape") abrirLeque(false);
+  if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches?.("[data-verso]")) { ev.preventDefault(); marcarVerso(ev.target); }
+});
+
+const chips = lista => lista.map(x => `<em>${e(x)}</em>`).join("");
+// o cartão abre o estudo; ao lado ficam o alfinete e, nos prontos, o Ministrar
+const cartao = s => `<div class="item"><a class="cartao" href="#/estudo/${e(s.id)}" ${s.id === atual?.id ? 'aria-current="true"' : ""}>
+  ${icone("livro", s.pronto ? "certo" : "andando")}<span><b>${e(s.titulo.trim() || "Sem título")}${s.pronto ? icone("certo", "certo") : ""}</b>
+  <small>${e([s.base.trim(), s.pronto ? "pronto" : "em andamento"].filter(Boolean).join(", "))}</small>${chips(s.etiquetas)}${Object.keys(s.guias || {}).length ? `<small class="tem-guia">Guia corrigido: ${new Intl.ListFormat("pt-BR").format(Object.keys(s.guias))} min</small>` : ""}</span></a>
+  <button class="fixar" data-fixar="${e(s.id)}" aria-pressed="${!!s.fixado}" aria-label="${e(`${s.fixado ? "Soltar do topo" : "Fixar no topo"}: ${s.titulo.trim() || "Sem título"}`)}">${icone("fixar")}</button>
+  ${s.pronto && s.blocos.length ? `<a class="ja" href="#/ministrar/${e(s.id)}/${tempoDe(s)}/lista">${icone("comecar")}Ministrar<small>${tempoDe(s)} min</small></a>` : ""}</div>`;
+
+// sem título, a primeira linha faz esse papel
+function cartaoNota(n) {
+  const linhas = [n.titulo, ...n.texto.split("\n")].map(x => x.trim()).filter(Boolean);
+  return `<a class="cartao" href="#/anotacao/${e(n.id)}" ${n.id === atual?.id ? 'aria-current="true"' : ""}><span><b>${e((linhas[0] || "Sem título").slice(0, 120))}</b>
+    ${linhas[1] ? `<i class="trecho">${e(linhas.slice(1).join(" ").slice(0, 200))}</i>` : ""}<small>${dia(n.mudado)}</small></span></a>`;
+}
+function dia(ms) {
+  const d = new Date(ms), hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const dias = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5);
+  if (dias === 0 || dias === 1) return `${dias ? "Ontem" : "Hoje"}, ${hora}`;
+  return d.toLocaleDateString("pt-BR", { day: "numeric", month: "long", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+}
+
+// os estudos aparecem em lista ou em grade; o aparelho lembra a escolha
+const modelo = () => lembrar.ler("verbo-modelo") === "grade" ? "grade" : "lista";
+// a janela do filtro abre por cima da tela, embaixo do botão, com o resto escurecido
+async function escolherFiltro(titulo, opcoes, escolhido, botao = $(`[data-acao^="filtrar"]`)) {
+  const r = botao.getBoundingClientRect(), largura = 260;
+  const x = r.left + largura < innerWidth - 12 ? r.left : r.right - largura;
+  const espera = abrirJanela(`<h2>${titulo}</h2>${opcoes.map(([v, n, q]) => `<button value="${v}" ${v === escolhido ? 'aria-current="true"' : ""}>${n}<small>${q ?? ""}</small></button>`).join("")}`);
+  janela.classList.add("filtro");
+  janela.style.cssText = `margin:${Math.round(r.bottom + 8)}px auto auto ${Math.round(Math.max(12, x))}px;width:${largura}px;max-height:${Math.round(Math.max(160, innerHeight - r.bottom - 20))}px`;
+  const v = await espera;
+  janela.classList.remove("filtro");
+  janela.style.cssText = "";
+  return v;
+}
+janela.addEventListener("click", ev => { if (ev.target === janela && (janela.classList.contains("filtro") || janela.classList.contains("troca"))) janela.close(); });
+function montarLista() {
+  lista.dataset.modelo = modelo();
+  lista.setAttribute("aria-label", ehNota() ? "Anotações" : "Estudos");
+  lista.dataset.secao = secao;
+  const nota = ehNota(), aberta = lupa[secao] || !!filtro[secao], grade = modelo() === "grade", situacao = SITUACOES.find(([v]) => v === filtro.situacao);
+  const botaoLupa = botaoDaLupa("lupa", aberta);
+  lista.innerHTML = topo(nota ? "Anotações" : "Estudos", nota ? botaoLupa
+    : botaoTopo("modelo", grade ? "lista" : "grade", grade ? "Mostrar em lista" : "Mostrar em grade") + botaoLupa + botaoTopo("filtrar", "filtro", "Filtrar os estudos", filtro.situacao !== "todos"))
+    + (aberta ? campoBusca("busca", filtro[secao], nota ? "Palavra ou assunto" : "Tema, palavra ou versículo", nota ? "Anotações" : "Estudos") : "")
+    + (!nota && filtro.situacao !== "todos" ? etiquetaFiltro("limparFiltro", situacao[1]) : "") + `<div id="cartoes"></div>`;
+}
+// lembra do backup quando há algo novo sem cópia há mais dias que o escolhido em Ajustes (0 é nunca); "Depois" adia por 7
+const DIA = 864e5;
+const diasBackup = () => { const v = lembrar.ler("verbo-lembrar"); return ["0", "7", "30"].includes(v) ? Number(v) : 14; };
+async function lembrete() {
+  const dias = diasBackup();
+  if (!dias) return "";
+  const g = await tudoGuardado(), tudo = [...g.estudos, ...g.anotacoes];
+  const ultimo = Date.parse(lembrar.ler("verbo-backup")) || 0, adiado = Number(lembrar.ler("verbo-lembrete")) || 0;
+  if (Date.now() < adiado || (ultimo ? Date.now() - ultimo < dias * DIA : tudo.length < 3)) return "";
+  const novos = tudo.filter(x => x.mudado > ultimo).length;
+  return novos ? `<div class="lembrete"><p><b>${ultimo ? "Hora de um novo backup" : "Você ainda não fez backup"}</b>${conta(novos, "item está", "itens estão")} só neste aparelho.</p>
+    <button data-acao="fazerBackup">Fazer backup</button><button data-acao="adiarBackup">Depois</button></div>` : "";
+}
+async function mostrarLista() {
+  const qual = secao, nota = ehNota();
+  const tudo = (await todos(qual)).sort((a, b) => !!b.fixado - !!a.fixado || b.mudado - a.mudado);
+  const aviso = atual ? "" : await lembrete();
+  if (qual !== secao) return; // mudou de tela enquanto lia
+  if (lista.dataset.secao !== secao) montarLista();
+  const palavras = semAcento(filtro[secao]).split(/\s+/).filter(Boolean);
+  const textoTodo = s => semAcento((nota ? [s.titulo, s.texto] : [s.titulo, s.base, ...s.etiquetas, textoDe(s.blocos)]).join(" "));
+  const achados = tudo.filter(s => (nota || filtro.situacao === "todos" || s.pronto === (filtro.situacao === "prontos")) && palavras.every(p => textoTodo(s).includes(p)));
+  $("#cartoes").innerHTML = (filtro[secao] ? "" : aviso) + (achados.map(nota ? cartaoNota : cartao).join("") || (tudo.length
+    ? `<p class="vazio">${nota ? "Nenhuma anotação com essa busca." : filtro.estudos ? "Nenhum estudo com essa busca." : "Nenhum estudo aqui ainda."}</p>`
+    : nota ? `<div class="vazio">${icone("nota")}<p>Guarde aqui ideias, frases do culto e o que quer pesquisar depois.</p><a class="botao" href="#/nova">Escrever anotação</a></div>`
+      : `<div class="vazio">${icone("livro")}<p>Seu primeiro estudo começa aqui.</p><a class="botao" href="#/novo">Escrever estudo</a></div>`));
+}
+
+function mostrarNota(n) {
+  atual = n;
+  tela.innerHTML = `<header><a class="so-icone voltar" href="#/anotacoes" aria-label="Voltar">${icone("voltar")}</a>
+      <span id="situacao" role="status">${n.guardado ? "Salvo" : ""}</span>
+      <button class="pilula" data-acao="virarEstudo">Virar estudo</button>
+      <button class="so-icone" data-acao="excluir" aria-label="Excluir anotação">${icone("lixeira")}</button></header>
+    <article><div class="abertura"><input id="titulo" placeholder="Título (opcional)" aria-label="Título" autocomplete="off"><small>${dia(n.criado)}</small></div>
+      <textarea id="nota" placeholder="Escreva sua anotação…" aria-label="Texto da anotação"></textarea></article>
+    <button id="ouvir" data-acao="ouvir"></button>`;
+  $("#titulo").value = n.titulo;
+  $("#nota").value = n.texto;
+  $("#nota").setSelectionRange(n.texto.length, n.texto.length); // a fala entra no fim, se ninguém tocar no texto
+  pintarOuvir(false);
+  crescer();
+}
+
+// ---- microfone: a frase pronta entra onde está o cursor
+function pintarOuvir(ligado, previa = "") {
+  const b = $("#ouvir");
+  if (!b) return;
+  if (b.getAttribute("aria-pressed") !== String(ligado)) {
+    b.setAttribute("aria-pressed", ligado);
+    b.innerHTML = `<i>${icone("microfone")}</i><span><b>${ligado ? "Ouvindo" : "Anotar falando"}</b><small></small></span>`;
+  }
+  b.querySelector("small").textContent = previa ? (previa.length > 90 ? `…${previa.slice(-88)}` : previa) : ligado ? "Fale normalmente. Toque para parar" : "Toque, fale e o app escreve";
+}
+function escreverFala(frase) {
+  const c = $("#nota");
+  if (!c) return;
+  const de = c.selectionStart, ate = c.selectionEnd, noFim = ate === c.value.length;
+  c.setRangeText(voz.encaixar(c.value.slice(0, de), frase, c.value.slice(ate)), de, ate, "end");
+  crescer(); mudou();
+  if (noFim) scrollTo(0, document.documentElement.scrollHeight);
+}
+async function ouvir() {
+  if (voz.ouvindo()) return voz.parar();
+  if (!voz.existe()) return avisar("Este navegador não escreve por voz. Use o microfone do teclado.");
+  const alvo = atual;
+  if (!lembrar.ler("verbo-voz")) {
+    if (!await perguntar("Usar o microfone?", "Para transformar sua fala em texto, o navegador pode enviar o áudio para a empresa que o faz, como Google, Microsoft ou Apple. O Verbo não grava nem guarda o áudio.", "Usar o microfone", "")) return;
+    lembrar.por("verbo-voz", "sim");
+  }
+  if (atual !== alvo || !$("#ouvir")) return;
+  voz.comecar({ texto: escreverFala, previa: t => pintarOuvir(voz.ouvindo(), t), estado(ligado, recado) { pintarOuvir(ligado); if (recado) avisar(recado); } });
+}
+// o campo acompanha o tamanho do texto
+function crescer() {
+  const c = $("#nota");
+  if (!c || CSS.supports("field-sizing", "content")) return;
+  const y = scrollY;
+  c.style.height = "auto";
+  c.style.height = `${c.scrollHeight}px`;
+  scrollTo(0, y);
+}
+
+const lados = noGuia => `<div class="lados"><button data-acao="ladoEstudo" aria-pressed="${!noGuia}">Estudo</button><button data-acao="ladoGuia" aria-pressed="${noGuia}">Guia</button></div>`;
+// cada estudo lembra o tempo escolhido por último
+const tempoDe = s => s.tempo || Number(Object.keys(s.guias || {})[0]) || 15;
+// tempo e alfinete não contam como mudança no estudo: não alteram a ordem da lista nem a data
+async function guardarAjuste(id, mudar) {
+  await salvar();
+  const s = atual?.id === id ? atual : await ler(id);
+  if (!s) return;
+  mudar(s);
+  const copia = structuredClone(s);
+  fila = fila.then(() => gravar(copia)).catch(() => avisar("Não consegui guardar essa mudança."));
+  await fila;
+  await mostrarLista();
+}
+async function janelaTempo() {
+  const pedido = () => Number($("#t-min").value.trim());
+  const espera = abrirJanela(`<h2>Tempo da palavra</h2><label>Quantos minutos?<input id="t-min" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="20"></label>
+    <button class="botao" value="sim">Usar este tempo</button><button class="botao simples" value="nao">Cancelar</button>`, () => guia.tempoValido(pedido()) ? "" : "Escreva um número de 1 a 180.");
+  if (!guia.TEMPOS.includes(minutos)) $("#t-min").value = minutos;
+  return await espera === "sim" ? pedido() : 0;
+}
+async function usarTempo(n) {
+  const id = atual.id;
+  if (n === minutos) return;
+  await guardarAjuste(id, s => { s.tempo = n; });
+  if (atual?.id === id) location.replace(`#/guia/${id}/${n}`);
+}
+const guiaDe = (s, min) => s.guias?.[min]?.blocos || guia.gerar(s.blocos, min);
+
+// ---- guia: monta na hora a partir do estudo; só o que foi corrigido à mão fica guardado
+let minutos = 15, corrigindo = false;
+function mostrarGuia(s, min) {
+  atual = s; minutos = min; corrigindo = false;
+  const feito = s.guias?.[min], blocos = guiaDe(s, min), ler = guia.leitura(s.blocos);
+  const recado = feito && feito.origem !== guia.marcaDe(s.blocos)
+    ? `<div class="recado"><p>O estudo mudou depois que você corrigiu este guia.</p><button data-acao="refazerGuia">Refazer do estudo</button><button data-acao="manterGuia">Manter assim</button></div>`
+    : feito ? `<div class="recado calmo"><p>Guia corrigido por você.</p><button data-acao="refazerGuia">Refazer do estudo</button></div>`
+    : blocos.length && ler < min / 2 ? `<p class="dica">Estudo curto para ${min} minutos: lido em voz alta, dá ${ler < 1 ? "menos de 1 minuto" : `cerca de ${conta(Math.round(ler), "minuto", "minutos")}`}.</p>` : "";
+  tela.innerHTML = `<header><a class="so-icone voltar" href="${e(volta)}" aria-label="Voltar">${icone("voltar")}</a>${lados(true)}${blocos.length ? `<button class="so-icone" data-acao="corrigirGuia" aria-label="Corrigir este guia">${icone("lapis")}</button><button class="so-icone" data-acao="compartilharGuia" aria-label="Compartilhar este guia">${icone("compartilhar")}</button>` : ""}</header>
+    <section id="guia"><button class="tempo" data-acao="escolherTempo" aria-label="Tempo da palavra: ${conta(min, "minuto", "minutos")}. Mudar">${icone("relogio")}${min} min${icone("baixo")}</button>${recado}
+      ${blocos.length ? `<div class="guia-texto">${guia.mostrar(blocos)}</div>` : `<div class="vazio">${icone("livro")}<p>${feito ? "Este guia ficou vazio." : "Escreva o estudo, e o guia aparece aqui."}</p></div>`}</section>
+    ${blocos.length ? `<a class="flutua" href="#/ministrar/${e(s.id)}/${min}">${icone("comecar")}Ministrar</a>` : ""}`;
+}
+function guardarCorrecao() {
+  const antes = atual.guias?.[minutos];
+  atual.guias = { ...atual.guias, [minutos]: { blocos: lerBlocos($("#texto")), origem: antes ? antes.origem : guia.marcaDe(atual.blocos) } };
+  marcarMudanca();
+}
+
+// ---- ministrar: letra grande e relógio
+const LETRA = { min: 18, max: 48, passo: 3, padrao: 27 };
+const letra = () => Math.min(LETRA.max, Math.max(LETRA.min, Number(lembrar.ler("verbo-letra")) || LETRA.padrao));
+function mostrarMinistrar(s, min, daLista) {
+  atual = s; minutos = min;
+  tela.innerHTML = `<header><a class="so-icone" href="${daLista ? "#/estudos" : `#/guia/${e(s.id)}/${min}`}" aria-label="${daLista ? "Voltar para a lista" : "Voltar para o guia"}">${icone("voltar")}</a>
+      <button id="relogio" data-acao="relogio"></button><button class="so-icone" id="recomecar" data-acao="recomecar" aria-label="Recomeçar o relógio">${icone("recomecar")}</button></header>
+    <div class="guia-texto" style="font-size:${letra()}px"><small>${e([s.titulo.trim(), s.base.trim()].filter(Boolean).join(" • "))}</small>${guia.mostrar(guiaDe(s, min))}</div>
+    <div class="rodape"><button data-acao="letraMenor" aria-label="Diminuir a letra">A−</button><button data-acao="letraMaior" aria-label="Aumentar a letra" class="maior">A+</button></div>`;
+  relogio.abrir(`${s.id}/${min}`, min, () => {
+    const b = $("#relogio"), falta = relogio.resta(), corre = relogio.correndo(), mostra = relogio.mostrador(falta);
+    if (!b) return;
+    if (b.dataset.visto === `${mostra}${corre}`) return;
+    b.dataset.visto = `${mostra}${corre}`;
+    b.innerHTML = `${icone(corre ? "pausar" : "comecar")}${mostra}`;
+    b.setAttribute("aria-label", `${corre ? "Pausar" : "Começar"} o relógio, ${mostra}`);
+    b.className = falta <= 0 ? "acabou" : falta <= 60000 ? "fim" : "";
+    $("#recomecar").style.visibility = !corre && relogio.usado() ? "" : "hidden";
+  });
+}
+// muda a letra sem perder o ponto da leitura
+function mudarLetra(passo) {
+  const caixa = $(".guia-texto"), nova = Math.min(LETRA.max, Math.max(LETRA.min, letra() + passo));
+  const alto = $("header").getBoundingClientRect().bottom;
+  const linha = [...caixa.children].find(x => x.getBoundingClientRect().bottom > alto + 8), onde = linha?.getBoundingClientRect().top;
+  lembrar.por("verbo-letra", nova);
+  caixa.style.fontSize = `${nova}px`;
+  if (linha && scrollY > 0) scrollBy(0, linha.getBoundingClientRect().top - onde);
+}
+
+function mostrarEstudo(s) {
+  atual = s;
+  tela.innerHTML = `<header><a class="so-icone voltar" href="${e(volta)}" aria-label="Voltar">${icone("voltar")}</a>${lados(false)}
+      <button class="so-icone" data-acao="excluir" aria-label="Excluir estudo">${icone("lixeira")}</button></header>
+    <article><div class="abertura"><input id="titulo" placeholder="Título do estudo" aria-label="Título" autocomplete="off">
+      <label class="base">${icone("escritura")}<input id="base" placeholder="Texto bíblico, como João 10:1-18" aria-label="Texto bíblico" autocomplete="off"><span id="situacao" role="status">${s.guardado ? "Salvo" : ""}</span></label>
+      <div class="linha"><button class="situacao" data-acao="pronto"></button><button id="etiquetas" data-acao="etiquetas" aria-label="Mudar etiquetas"></button></div></div>
+      <div id="texto" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do estudo" data-dica="Escreva seu estudo…"></div>
+      <div class="comecos"><h2>Por onde começar</h2>${COMECOS.map(([a, i, n, d]) => `<button data-acao="${a}">${icone(i)}<span><b>${n}</b><small>${d}</small></span></button>`).join("")}</div></article>
+    <div id="barra" role="toolbar" aria-label="Formatar o texto">${BARRA.map(([a, i, n, liga]) =>
+      `<button data-acao="${a}" ${liga ? 'aria-pressed="false"' : ""}>${icone(i)}${n}</button>`).join("")}</div>`;
+  editor.esquecer();
+  $("#titulo").value = s.titulo;
+  $("#base").value = s.base;
+  montarBlocos($("#texto"), s.blocos);
+  marcarPronto();
+  marcarEtiquetas();
+  marcarVazio();
+}
+const COMECOS = [["versiculo", "escritura", "Colocar o versículo", "O texto que deu origem ao estudo"], ["topico", "topico", "Abrir um tópico", "Uma ideia principal, para desenvolver embaixo"], ["roteiro", "lista", "Usar um roteiro", "Contexto, o que o texto diz, o que aprendo e como aplicar"]];
+const ROTEIRO = ["Contexto", "O que o texto diz", "O que aprendo", "Como aplicar"];
+const BARRA = [["topico", "topico", "Tópico", 1], ["versiculo", "escritura", "Versículo"], ["destacar", "destaque", "Destacar"], ["lista", "lista", "Lista", 1], ["etiquetas", "etiqueta", "Etiqueta"]];
+const marcarVazio = () => $("#texto").classList.toggle("sem-texto", !$("#texto").textContent.trim() && !$("#texto").querySelector("h2, li"));
+const marcarEtiquetas = () => { $("#etiquetas").innerHTML = chips(atual.etiquetas) || `<em class="por">+ Etiqueta</em>`; };
+function marcarPronto() {
+  const b = $('[data-acao="pronto"]');
+  b.textContent = atual.pronto ? "Pronto" : "Em andamento";
+  b.classList.toggle("certo", atual.pronto);
+}
+
+let vezBiblia = 0, esperaBusca = 0;
+async function mostrarEscrituras() {
+  const vez = ++vezBiblia, tudo = await todos();
+  let html;
+  try { html = await escrituras.resultados(tudo); } catch { html = `<p class="vazio">Não consegui abrir a Bíblia. Tente de novo.</p>`; }
+  const onde = $("#resultados");
+  if (onde && vez === vezBiblia) onde.innerHTML = html;
+}
+function pintarBiblia() {
+  const { texto } = escrituras.filtro, aberta = lupa.biblia || !!texto;
+  tela.innerHTML = topo("Bíblia", botaoDaLupa("lupaBiblia", aberta))
+    + (aberta ? campoBusca("busca-escritura", texto, "João 10, ou uma palavra", "Bíblia") : escrituras.continuar(ultimaLeitura())) + `<div id="resultados" aria-live="polite"></div>
+    <button class="credito" data-acao="creditos">Nova Bíblia Viva © Biblica</button>`;
+  return mostrarEscrituras();
+}
+// troca de livro ou capítulo por cima da leitura; escolher o capítulo muda o endereço, e isso fecha a janela
+async function trocarLeitura(livro) {
+  const tudo = await todos(), r = $(".ler").getBoundingClientRect(), x = $(".ler button").getBoundingClientRect().left, largura = Math.min(420, innerWidth - 24);
+  const mostrar = async l => {
+    const html = await escrituras.escolha(l, leitura, tudo);
+    caixa.innerHTML = html;
+    janela.scrollTop = 0;
+    const aqui = caixa.querySelector("[aria-current]");
+    (aqui || caixa.querySelector(".numeros a"))?.focus({ preventScroll: true });
+    aqui?.scrollIntoView({ block: "center" });
+  };
+  const espera = abrirJanela(`<div class="escolha"></div>`), caixa = janela.querySelector(".escolha");
+  janela.classList.add("troca");
+  janela.style.cssText = `margin:${Math.round(r.bottom + 6)}px auto auto ${Math.round(Math.max(12, Math.min(x, innerWidth - largura - 12)))}px;width:${largura}px;max-height:${Math.round(Math.max(200, innerHeight - r.bottom - 24))}px`;
+  caixa.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-livro]"), a = ev.target.closest("a");
+    if (b) mostrar(b.dataset.livro);
+    if (a && a.hash === location.hash) janela.close();
+  });
+  await mostrar(livro);
+  await espera;
+  janela.classList.remove("troca");
+  janela.style.cssText = "";
+}
+const ultimaLeitura = () => { const [l, n] = (lembrar.ler("verbo-leitura") || "").split("/"); return LIVROS.includes(l) && +n >= 1 ? [l, +n] : null; };
+
+// ---- leitura: tocar marca o versículo
+const leitura = { livro: "", n: 0, marcados: new Set() };
+const refMarcada = () => `${leitura.livro} ${leitura.n}:${escrituras.juntarNumeros(leitura.marcados)}`;
+function pintarMarcados() {
+  for (const p of tela.querySelectorAll("[data-verso]")) p.setAttribute("aria-pressed", leitura.marcados.has(+p.dataset.verso));
+  const barra = $("#escolhidos");
+  barra.hidden = !leitura.marcados.size;
+  barra.querySelector("b").textContent = leitura.marcados.size ? refMarcada() : "";
+}
+function marcarVerso(p) {
+  const n = +p.dataset.verso;
+  if (!leitura.marcados.delete(n)) leitura.marcados.add(n);
+  lembrar.por("verbo-marcou", "sim"); // a dica já cumpriu o papel
+  pintarMarcados();
+}
+async function abrirBiblia(pagina, livro, n, verso) {
+  const tudo = await todos();
+  document.body.dataset.pagina = "escrituras";
+  mostrarMenu("biblia");
+  if (pagina === "biblia") return pintarBiblia();
+  if (!LIVROS.includes(livro)) return location.replace("#/biblia");
+  try {
+    if (pagina === "livro") { tela.innerHTML = await escrituras.telaLivro(livro, tudo); return; }
+    const html = await escrituras.telaCapitulo(livro, n, tudo);
+    if (!html) return location.replace(`#/livro/${encodeURIComponent(livro)}`);
+    tela.innerHTML = html;
+    if (lembrar.ler("verbo-marcou")) $("#dica-versos").remove();
+  } catch { tela.innerHTML = `<p class="vazio">Não consegui abrir a Bíblia. Tente de novo.</p><a class="botao simples" href="#/biblia">Voltar</a>`; return; }
+  Object.assign(leitura, { livro, n, marcados: new Set() });
+  lembrar.por("verbo-leitura", `${livro}/${n}`);
+  if (tela.querySelector(`[data-verso="${verso}"]`)) { leitura.marcados.add(verso); pintarMarcados(); }
+}
+
+async function abrirRota() {
+  voz.largar();
+  await salvar();
+  const [, pagina = "estudos", id, tempo, origem] = location.hash.split("/");
+  atual = null; corrigindo = false;
+  relogio.sair();
+  if (janela.open) janela.close();
+  if ($("#mensagem").open) $("#mensagem").close();
+  document.execCommand("defaultParagraphSeparator", false, "p");
+  const nota = ["anotacoes", "anotacao", "nova"].includes(pagina);
+  secao = nota ? "anotacoes" : "estudos";
+  if (!["novo", "estudo", "guia", "ministrar"].includes(pagina)) volta = ["livro", "biblia", "capitulo"].includes(pagina) ? location.hash : "#/estudos";
+  if (pagina === "escrituras") return location.replace("#/biblia"); // endereço antigo
+  if (["biblia", "livro", "capitulo"].includes(pagina)) {
+    await abrirBiblia(pagina, decodeURIComponent(id || ""), +tempo, +origem);
+  } else if (pagina === "ajustes") {
+    document.body.dataset.pagina = "escrituras";
+    mostrarMenu("ajustes");
+    await mostrarAjustes();
+  } else if (pagina === "novo") {
+    const agora = Date.now();
+    document.body.dataset.pagina = "estudo";
+    mostrarMenu("estudos");
+    mostrarEstudo({ id: crypto.randomUUID(), titulo: "", base: "", etiquetas: [], pronto: false, blocos: [], criado: agora, mudado: agora });
+    history.replaceState(null, "", `#/estudo/${atual.id}`);
+    $("#titulo").focus();
+  } else if (pagina === "nova") {
+    const agora = Date.now();
+    document.body.dataset.pagina = "estudo";
+    mostrarMenu("anotacoes");
+    mostrarNota({ id: crypto.randomUUID(), titulo: "", texto: "", criado: agora, mudado: agora });
+    history.replaceState(null, "", `#/anotacao/${atual.id}`);
+    $("#nota").focus();
+  } else if (pagina === "anotacao") {
+    const n = await ler(decodeURIComponent(id || ""), "anotacoes");
+    if (!n) return location.replace("#/anotacoes");
+    document.body.dataset.pagina = "estudo";
+    mostrarMenu("anotacoes");
+    mostrarNota(n);
+  } else if (pagina === "estudo") {
+    const s = await ler(decodeURIComponent(id || ""));
+    if (!s) return location.replace("#/estudos");
+    document.body.dataset.pagina = "estudo";
+    mostrarMenu("estudos");
+    mostrarEstudo(s);
+  } else if (pagina === "guia" || pagina === "ministrar") {
+    const s = await ler(decodeURIComponent(id || "")), min = guia.tempoValido(+tempo) ? +tempo : s && tempoDe(s);
+    if (!s) return location.replace("#/estudos");
+    document.body.dataset.pagina = pagina === "guia" ? "estudo" : "ministrar";
+    mostrarMenu("estudos");
+    if (pagina === "guia") mostrarGuia(s, min); else mostrarMinistrar(s, min, origem === "lista");
+  } else {
+    document.body.dataset.pagina = "estudos";
+    mostrarMenu(secao);
+    tela.innerHTML = `<div class="vazio">${icone(nota ? "nota" : "livro")}<p>${nota ? "Escolha uma anotação na lista ou comece uma nova." : "Escolha um estudo na lista ou comece um novo."}</p></div>`;
+  }
+  await mostrarLista();
+  scrollTo(0, 0);
+  if (pagina === "capitulo" && leitura.marcados.size) tela.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+  if (pagina === "novo" && id === "roteiro") ACOES.roteiro();
+  if (pagina === "nova" && id === "falar") ouvir();
+}
+
+// ---- janelas: conferir devolve um texto de erro, ou nada se estiver tudo certo
+function abrirJanela(html, conferir) {
+  janela.innerHTML = `<form method="dialog" novalidate>${html}<p class="erro" id="erro" role="alert"></p></form>`;
+  const erro = janela.querySelector("#erro"), form = janela.querySelector("form");
+  form.querySelector("p.erro").remove();
+  (form.querySelector(".botao") || form.lastElementChild).before(erro);
+  form.addEventListener("input", () => { erro.textContent = ""; });
+  form.addEventListener("submit", ev => {
+    const problema = ev.submitter?.value === "sim" && conferir?.();
+    if (problema) { ev.preventDefault(); erro.textContent = problema; }
+  });
+  janela.returnValue = "";
+  janela.showModal();
+  return new Promise(ok => { janela.onclose = () => ok(janela.returnValue); });
+}
+const perguntar = async (titulo, texto, acao, tipo = "perigo") => await abrirJanela(`<h2>${e(titulo)}</h2><p>${e(texto)}</p>
+  <button class="botao ${tipo}" value="sim">${e(acao)}</button><button class="botao simples" value="nao">Cancelar</button>`) === "sim";
+
+// A Mensagem abre por cima do app, mas continua sendo o site: o app não lê nem guarda o que aparece ali.
+// Com "colar", devolve o texto que a pessoa colou; senão, "".
+function abrirMensagem(endereco, nome, colar) {
+  const d = $("#mensagem");
+  d.innerHTML = `<div class="topo-site"><b>${e(nome)}<small>A Mensagem</small></b>
+      <a class="so-icone" href="${e(endereco)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir no navegador">${icone("fora")}</a>
+      <button class="so-icone" type="button" autofocus aria-label="Fechar">${icone("mais", "fecha")}</button></div>
+    <div class="site-dentro"><p>${navigator.onLine ? "Abrindo o site… Se ele não aparecer, use o botão de abrir no navegador, no alto." : "Você está sem internet. A Mensagem só abre com internet."}</p></div>
+    ${colar ? `<form class="colar"><textarea rows="2" placeholder="Copie no site e cole aqui" aria-label="Texto copiado de A Mensagem"></textarea><button class="cheio">Usar</button></form>` : ""}`;
+  if (navigator.onLine) {
+    const f = document.createElement("iframe");
+    f.title = `${nome} em A Mensagem`;
+    f.referrerPolicy = "no-referrer";
+    f.allow = "clipboard-write"; // o botão de copiar do site
+    f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+    f.src = endereco;
+    d.querySelector(".site-dentro").append(f);
+  }
+  let texto = "";
+  d.querySelector("button").addEventListener("click", () => d.close());
+  d.querySelector("form")?.addEventListener("submit", ev => {
+    ev.preventDefault();
+    const c = d.querySelector("textarea");
+    texto = c.value.trim();
+    if (texto) d.close(); else c.focus();
+  });
+  d.showModal();
+  return new Promise(ok => { d.onclose = () => { d.innerHTML = ""; ok(texto); }; });
+}
+const traducaoPadrao = () => { const t = lembrar.ler("verbo-traducao"); return t === "MSG" ? t : t === "outra" ? "" : "NBV"; };
+async function janelaVersiculo(existente) {
+  let ref = null, traducao = existente ? existente.dataset.traducao || "" : traducaoPadrao(), posto = "", problema = "", vez = 0;
+  const espera = abrirJanela(`<h2>Versículo</h2>
+    <label>Referência<input id="v-ref" placeholder="João 10:11" autocomplete="off" aria-describedby="erro"></label>
+    <div class="traducoes" role="group" aria-label="Tradução">${[["NBV", "Nova Bíblia Viva"], ["MSG", "A Mensagem"], ["", "Outra"]].map(([v, n]) => `<button type="button" data-traducao="${v}">${n}</button>`).join("")}</div>
+    <div class="site" hidden><a target="_blank" rel="noopener noreferrer"></a><small>Precisa de internet. Copie o versículo e cole no campo de baixo.</small></div>
+    <label>Texto<textarea id="v-texto" rows="5"></textarea></label><small id="v-dica" role="status"></small>
+    <button class="botao" value="sim">${existente ? "Salvar" : "Colocar no estudo"}</button>
+    ${existente ? '<button class="botao simples tirar" value="tirar">Tirar do estudo</button>' : ""}
+    <button class="botao simples" value="nao">Cancelar</button>`, () => {
+    ref = lerReferencia(campo.value);
+    if (!ref) { campo.focus(); return "Não reconheci a referência. Escreva como João 10:11."; }
+    if (traducao === "NBV" && !caixa.value.trim()) return problema || "Um instante, o texto está chegando.";
+  });
+  const campo = $("#v-ref"), caixa = $("#v-texto"), site = janela.querySelector(".site"), dica = $("#v-dica");
+  // o texto da Bíblia só troca o que o próprio app colocou; o que a pessoa escreveu fica
+  const pintar = async () => {
+    const minha = ++vez;
+    ref = lerReferencia(campo.value);
+    problema = ""; dica.textContent = "";
+    for (const b of janela.querySelectorAll("[data-traducao]")) b.setAttribute("aria-pressed", b.dataset.traducao === traducao);
+    caixa.placeholder = traducao === "NBV" ? "O texto entra sozinho" : "Cole ou escreva o versículo";
+    site.hidden = traducao !== "MSG";
+    const link = site.querySelector("a");
+    link.textContent = ref ? `Abrir ${ref.livro} ${ref.capitulo} em A Mensagem` : "Abrir A Mensagem";
+    link.href = ref ? viva.siteMensagem(ref) : "https://biblia-a-mensagem.com/";
+    const livre = !caixa.value.trim() || caixa.value === posto;
+    if (traducao !== "NBV") { if (livre) caixa.value = posto = ""; return; }
+    if (!ref) { if (livre) caixa.value = posto = ""; return; }
+    const r = await viva.buscar(ref);
+    if (minha !== vez || !campo.isConnected) return;
+    problema = dica.textContent = r.problema || "";
+    if (!caixa.value.trim() || caixa.value === posto) caixa.value = posto = r.texto || "";
+    else if (r.texto && caixa.value !== r.texto) dica.textContent = "Mantive o texto que você escreveu. Apague para usar o da Bíblia.";
+  };
+  if (existente) {
+    campo.value = existente.dataset.versiculo;
+    caixa.value = existente.lastChild.textContent;
+    if (traducao === "NBV") posto = caixa.value;
+  }
+  site.querySelector("a").addEventListener("click", async ev => {
+    ev.preventDefault();
+    const colado = await abrirMensagem(ev.currentTarget.href, ref ? escrituras.nomeDoCapitulo(ref.livro, ref.capitulo) : "Bíblia", true);
+    if (colado && caixa.isConnected) { caixa.value = colado; caixa.focus(); }
+  });
+  campo.addEventListener("input", pintar);
+  caixa.addEventListener("input", () => { if (!caixa.value.trim()) pintar(); });
+  for (const b of janela.querySelectorAll("[data-traducao]")) b.addEventListener("click", () => { traducao = b.dataset.traducao; pintar(); });
+  pintar();
+  const escolha = await espera, texto = caixa.value.trim().replace(/\s+/g, " ");
+  // texto mexido à mão deixa de levar o nome da Nova Bíblia Viva
+  return { escolha, ref: ref?.texto, texto, traducao: !texto || (traducao === "NBV" && caixa.value !== posto) ? "" : traducao };
+}
+
+async function janelaEtiquetas() {
+  const usadas = [...new Set((await todos()).flatMap(s => s.etiquetas))].sort((a, b) => a.localeCompare(b));
+  const separar = v => { const vistas = new Set(); return v.split(",").map(x => x.trim().slice(0, 40)).filter(x => x && !vistas.has(semAcento(x)) && vistas.add(semAcento(x))); };
+  const espera = abrirJanela(`<h2>Etiquetas</h2><label>Separe com vírgula<input id="e-lista" placeholder="oração, liderança" autocomplete="off"></label>
+    ${usadas.length ? `<div class="usadas">${usadas.map(x => `<button type="button" data-usada="${e(x)}">${e(x)}</button>`).join("")}</div>` : ""}
+    <button class="botao" value="sim">Salvar</button><button class="botao simples" value="nao">Cancelar</button>`);
+  const campo = $("#e-lista");
+  campo.value = atual.etiquetas.join(", ");
+  const pintar = () => { const tem = separar(campo.value).map(semAcento); for (const b of janela.querySelectorAll("[data-usada]")) b.setAttribute("aria-pressed", tem.includes(semAcento(b.dataset.usada))); };
+  pintar();
+  campo.addEventListener("input", pintar);
+  for (const b of janela.querySelectorAll("[data-usada]")) b.addEventListener("click", () => {
+    const tem = separar(campo.value), n = semAcento(b.dataset.usada);
+    campo.value = (tem.some(x => semAcento(x) === n) ? tem.filter(x => semAcento(x) !== n) : [...tem, b.dataset.usada]).join(", ");
+    pintar();
+  });
+  return await espera === "sim" ? separar(campo.value) : null;
+}
+
+async function mudarVersiculo(el) {
+  const v = await janelaVersiculo(el);
+  if (!el.isConnected) return;
+  if (v.escolha === "tirar") el.remove();
+  else if (v.escolha === "sim") el.replaceWith(criarVersiculo(v.ref, v.texto, v.traducao));
+  else return;
+  if (corrigindo) return guardarCorrecao();
+  marcarVazio(); mudou();
+}
+
+// ---- backup
+const lembrar = { ler: c => { try { return localStorage.getItem(c); } catch { return null; } }, por(c, v) { try { localStorage.setItem(c, v); } catch { /* só não mostra a data */ } } };
+const quando = v => v ? new Date(v).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "nenhum ainda";
+
+const conta = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const contar = (estudos, notas) => [estudos && conta(estudos, "estudo", "estudos"), notas && conta(notas, "anotação", "anotações")].filter(Boolean).join(" e ");
+const tudoGuardado = async () => ({ estudos: await todos(), anotacoes: await todos("anotacoes") });
+
+async function mostrarAjustes() {
+  const g = await tudoGuardado();
+  // cada linha: [valor, nome, desenho]
+  const escolha = (ajuste, nome, atual, opcoes) => `<div class="dupla" role="group" aria-label="${nome}">${opcoes.map(([v, n, i]) =>
+    `<button data-ajuste="${ajuste}" data-valor="${v}" aria-pressed="${String(v) === String(atual)}">${i ? icone(i) : ""}${n}</button>`).join("")}</div>`;
+  tela.innerHTML = `${topo("Ajustes")}
+    <section class="ajuste"><h2>Aparência</h2>${escolha("tema", "Aparência", temaEscolhido(), [["claro", "Claro", "sol"], ["escuro", "Escuro", "lua"], ["auto", "Automática"]])}
+      <p class="nota">Automática acompanha o modo claro ou escuro do aparelho.</p></section>
+    <section class="ajuste"><h2>Tamanho da letra</h2>${escolha("escrita", "Tamanho da letra", tamanhoEscrita(), [[90, "Menor"], [100, "Normal"], [120, "Grande"], [140, "Maior"]])}
+      <p class="exemplo">O Senhor é o meu pastor. Ele me dá tudo de que preciso!</p>
+      <p class="nota">Vale para estudos, guia, anotações e Bíblia. A tela Ministrar tem os botões A− e A+ dela.</p></section>
+    <section class="ajuste"><h2>Tradução que abre primeiro</h2>${escolha("traducao", "Tradução que abre primeiro", traducaoPadrao() || "outra", [["NBV", "Viva"], ["MSG", "A Mensagem"], ["outra", "Outra"]])}
+      <p class="nota">Ao colocar um versículo no estudo. A Mensagem precisa de internet.</p></section>
+    <section class="ajuste"><h2>Backup</h2><p>Guardado neste aparelho: ${contar(g.estudos.length, g.anotacoes.length) || "nada ainda"}.<br>Último backup: ${quando(lembrar.ler("verbo-backup"))}</p>
+      <button class="botao" data-acao="fazerBackup">Fazer backup</button><button class="botao simples" data-acao="escolherBackup">Restaurar um backup</button>
+      <h3>Lembrar de fazer a cada</h3>${escolha("lembrar", "Lembrar do backup a cada", diasBackup(), [[7, "7 dias"], [14, "14 dias"], [30, "30 dias"], [0, "Nunca"]])}</section>
+    <small class="fonte">O Verbo, versão ${VERSAO}</small>`;
+}
+async function mudarAjuste(ajuste, valor) {
+  if (ajuste === "tema") usarTema(valor);
+  else if (ajuste === "escrita") usarEscrita(Number(valor));
+  else lembrar.por(`verbo-${ajuste}`, valor);
+  if (location.hash !== "#/ajustes") return;
+  await mostrarAjustes();
+  tela.querySelector(`[data-ajuste="${ajuste}"][aria-pressed="true"]`)?.focus({ preventScroll: true });
+}
+
+async function restaurar(arquivo) {
+  await salvar();
+  let r;
+  try { r = backup.comparar(await arquivo.text(), await tudoGuardado()); }
+  catch (erro) { return avisar(erro.message); }
+  const { estudos: s, anotacoes: a } = r;
+  const n = s.novos.length + s.trocar.length + a.novos.length + a.trocar.length;
+  if (!n) return avisar(r.iguais ? "Tudo já está em dia com este backup" : "Este backup está vazio");
+  const novos = contar(s.novos.length, a.novos.length), trocar = contar(s.trocar.length, a.trocar.length);
+  const partes = [novos && `Vai entrar: ${novos}.`, trocar && `Vai ser trocado pela versão mais nova, do backup: ${trocar}.`,
+    r.ruins && `Com defeito e fora da restauração: ${r.ruins}.`, "Nada será apagado."].filter(Boolean);
+  if (!await perguntar("Restaurar este backup?", partes.join(" "), "Restaurar", "")) return;
+  try { await gravarVarios({ estudos: [...s.novos, ...s.trocar], anotacoes: [...a.novos, ...a.trocar] }); } catch { return avisar("Não consegui restaurar. Nada foi mudado."); }
+  atual = null;
+  await abrirRota();
+  avisar(`Restaurado: ${contar(s.novos.length + s.trocar.length, a.novos.length + a.trocar.length)}`);
+}
+$("#arquivo").addEventListener("change", ev => {
+  const [arquivo] = ev.target.files;
+  ev.target.value = "";
+  if (arquivo) restaurar(arquivo);
+});
+
+// ---- abrir sem internet e avisar de versão nova
+let trocando = false;
+async function prepararSemInternet() {
+  if (!("serviceWorker" in navigator)) return;
+  const reg = await navigator.serviceWorker.register("sw.js");
+  const mostrar = () => { $("#atualizar").hidden = !(reg.waiting && navigator.serviceWorker.controller); };
+  mostrar();
+  reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", mostrar));
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (trocando) location.reload(); });
+  ACOES.atualizar = async () => { await salvar(); trocando = true; reg.waiting?.postMessage("atualizar"); };
+}
+
+const ACOES = {
+  lupa() {
+    const abrir = !(lupa[secao] || filtro[secao]);
+    lupa[secao] = abrir; filtro[secao] = "";
+    montarLista(); mostrarLista();
+    (abrir ? $("#busca") : $('[data-acao="lupa"]')).focus({ preventScroll: true });
+  },
+  lupaBiblia() {
+    const abrir = !(lupa.biblia || escrituras.filtro.texto);
+    lupa.biblia = abrir;
+    Object.assign(escrituras.filtro, { texto: "", quantos: 50 });
+    pintarBiblia();
+    (abrir ? $("#busca-escritura") : $('[data-acao="lupaBiblia"]')).focus({ preventScroll: true });
+  },
+  async filtrar() {
+    const tudo = await todos(), prontos = tudo.filter(s => s.pronto).length, q = { todos: tudo.length, andamento: tudo.length - prontos, prontos };
+    const v = await escolherFiltro("Mostrar", SITUACOES.map(([v, n]) => [v, n, q[v]]), filtro.situacao);
+    if (!SITUACOES.some(([s]) => s === v)) return;
+    filtro.situacao = v; montarLista(); mostrarLista();
+  },
+  limparFiltro() { filtro.situacao = "todos"; montarLista(); mostrarLista(); },
+  ouvir,
+  async fazerBackup() {
+    await salvar();
+    const g = await tudoGuardado();
+    if (!g.estudos.length && !g.anotacoes.length) { janela.close(); return avisar("Ainda não há nada para guardar"); }
+    if (!await backup.entregar(backup.montar(g))) return;
+    lembrar.por("verbo-backup", new Date().toISOString());
+    janela.close();
+    avisar("Backup feito. Guarde o arquivo em lugar seguro");
+    mostrarLista();
+    if (location.hash === "#/ajustes") mostrarAjustes();
+  },
+  adiarBackup() { lembrar.por("verbo-lembrete", Date.now() + 7 * DIA); mostrarLista(); },
+  criar() { abrirLeque(!$(".leque").classList.contains("aberto")); },
+  async compartilharGuia() {
+    const texto = guia.emTexto(atual, guiaDe(atual, minutos));
+    if (matchMedia("(pointer:coarse)").matches && navigator.share) {
+      try { return await navigator.share({ text: texto }); } catch (erro) { if (erro.name === "AbortError") return; }
+    }
+    try { await navigator.clipboard.writeText(texto); avisar("Guia copiado. Cole onde quiser"); } catch { avisar("Não consegui copiar o guia."); }
+  },
+  escolherBackup() { janela.close(); $("#arquivo").click(); },
+  ladoEstudo() { if (!$("#titulo")) location.replace(`#/estudo/${atual.id}`); },
+  ladoGuia() {
+    if ($("#guia")) return;
+    if (vazio(atual) && !atual.guardado) return avisar("Escreva o estudo primeiro");
+    location.replace(`#/guia/${atual.id}/${tempoDe(atual)}`);
+  },
+  async escolherTempo() {
+    const id = atual.id, livre = !guia.TEMPOS.includes(minutos);
+    const v = await escolherFiltro("Tempo da palavra", [...guia.TEMPOS.map(n => [String(n), `${n} minutos`]), ["outro", livre ? `Outro: ${conta(minutos, "minuto", "minutos")}` : "Outro"]], livre ? "outro" : String(minutos), $(".tempo"));
+    const n = v === "outro" ? await janelaTempo() : Number(v);
+    if (n && atual?.id === id) usarTempo(n);
+  },
+  corrigirGuia() {
+    if (corrigindo) { corrigindo = false; salvar(); return mostrarGuia(atual, minutos); }
+    corrigindo = true;
+    const caixa = $("#guia .guia-texto");
+    caixa.id = "texto";
+    caixa.contentEditable = "true";
+    caixa.setAttribute("role", "textbox");
+    caixa.setAttribute("aria-multiline", "true");
+    caixa.setAttribute("aria-label", "Texto do guia");
+    editor.esquecer();
+    montarBlocos(caixa, guiaDe(atual, minutos));
+    $("#guia .recado, #guia .dica")?.remove();
+    caixa.insertAdjacentHTML("beforebegin", `<p class="dica">Mude, apague ou acrescente. O estudo continua como está.</p>`);
+    $(".flutua").outerHTML = `<div class="rodape"><span id="situacao" role="status"></span><button class="cheio" data-acao="corrigirGuia">Concluir</button></div>`;
+    $(".tempo").disabled = true;
+    for (const b of tela.querySelectorAll("header button.so-icone")) b.style.visibility = "hidden";
+    caixa.focus({ preventScroll: true });
+  },
+  async refazerGuia() {
+    const alvo = atual, min = minutos;
+    if (!await perguntar("Refazer o guia?", "Suas correções neste guia serão perdidas. O estudo não muda.", "Refazer") || atual !== alvo) return;
+    const { [min]: fora, ...outros } = atual.guias;
+    atual.guias = outros;
+    marcarMudanca(); salvar(); mostrarGuia(atual, min);
+  },
+  manterGuia() { atual.guias[minutos].origem = guia.marcaDe(atual.blocos); marcarMudanca(); salvar(); mostrarGuia(atual, minutos); },
+  // a licença da Bíblia pede o crédito à vista: não tirar
+  creditos: () => abrirJanela(`<h2>Créditos da Bíblia</h2><p>Biblica® Open Nova Bíblia Viva™<br>Copyright © 2007, 2010 by Biblica, Inc.<br>“Biblica” é uma marca registrada na Oficina de Patentes e Marcas dos Estados Unidos por Biblica, Inc. Usado com permissão.</p>
+      <p>Licença <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br" target="_blank" rel="noopener noreferrer">Creative Commons BY-SA 4.0</a>. A obra original está disponível de graça em www.biblica.com e open.bible. Aqui o texto dos versículos não foi mudado; ficaram de fora as notas de rodapé e os títulos.</p><button class="botao simples" value="nao">Fechar</button>`),
+  trocarLivro: () => trocarLeitura(""),
+  trocarCapitulo: () => trocarLeitura(leitura.livro),
+  maisVersos() { escrituras.filtro.quantos += 100; mostrarEscrituras(); },
+  soltarVersos() { leitura.marcados.clear(); pintarMarcados(); },
+  async copiarVersos() {
+    const ref = refMarcada(), { texto } = await viva.buscar(lerReferencia(ref));
+    try { await navigator.clipboard.writeText(`${texto}\n${ref} (NBV)`); ACOES.soltarVersos(); avisar("Versículo copiado"); } catch { avisar("Não consegui copiar."); }
+  },
+  async levarVersos() {
+    const ref = refMarcada(), { texto } = await viva.buscar(lerReferencia(ref)), bloco = { t: "v", r: ref, x: [[texto, 0]], o: "NBV" };
+    const tudo = (await todos()).sort((a, b) => !!b.fixado - !!a.fixado || b.mudado - a.mudado);
+    const destino = await abrirJanela(`<h2>Levar ${e(ref)}</h2><div class="destinos"><button value="novo">${icone("mais")}<span><b>Novo estudo</b></span></button>${tudo.map(s =>
+      `<button value="id:${e(s.id)}">${icone("livro", s.pronto ? "certo" : "andando")}<span><b>${e(s.titulo.trim() || "Sem título")}</b><small>${e(s.base.trim())}</small></span></button>`).join("")}</div><button class="botao simples" value="nao">Cancelar</button>`);
+    if (!destino || destino === "nao") return;
+    const agora = Date.now();
+    try {
+      if (destino === "novo") {
+        const id = crypto.randomUUID();
+        await gravar({ id, titulo: "", base: ref, etiquetas: [], pronto: false, blocos: [bloco], criado: agora, mudado: agora, guardado: true });
+        location.hash = `#/estudo/${id}`;
+        return;
+      }
+      const s = await ler(destino.slice(3)), antes = structuredClone(s);
+      s.blocos.push(bloco); s.mudado = agora;
+      await gravar(s);
+      ACOES.soltarVersos();
+      avisar(`Está no fim de “${(s.titulo.trim() || "Sem título").slice(0, 40)}”`, async () => {
+        // só desfaz se ninguém mexeu no estudo depois
+        const hoje = await ler(s.id);
+        if (hoje?.mudado !== agora || atual?.id === s.id) return avisar("O estudo já foi aberto. Tire o versículo por lá.");
+        await gravar(antes); avisar("Versículo retirado do estudo"); mostrarLista();
+      });
+      mostrarLista();
+    } catch { avisar("Não consegui guardar no estudo."); }
+  },
+  modelo() {
+    lembrar.por("verbo-modelo", modelo() === "grade" ? "lista" : "grade");
+    montarLista(); mostrarLista();
+    $('[data-acao="modelo"]').focus({ preventScroll: true });
+  },
+  relogio: () => relogio.tocar(),
+  recomecar: () => relogio.recomecar(),
+  letraMenor: () => mudarLetra(-LETRA.passo),
+  letraMaior: () => mudarLetra(LETRA.passo),
+  pronto() { atual.pronto = !atual.pronto; marcarPronto(); mudou(); },
+  roteiro() {
+    const campo = $("#texto");
+    montarBlocos(campo, ROTEIRO.map(t => ({ t: "h", x: [[t, 0]] })));
+    for (const h of campo.querySelectorAll("h2")) if (h.nextElementSibling?.nodeName !== "P") h.after(paragrafoVazio());
+    editor.esquecer();
+    campo.focus({ preventScroll: true });
+    getSelection().collapse(campo.querySelector("p"), 0);
+    marcarVazio(); mudou();
+  },
+  topico() { editor.topico(); marcarVazio(); mudou(); },
+  lista() { editor.lista(); marcarVazio(); mudou(); },
+  destacar() { if (editor.destacar()) mudou(); else avisar("Selecione a frase que quer destacar"); },
+  async versiculo() {
+    const alvo = atual, v = await janelaVersiculo();
+    if (v.escolha !== "sim" || atual !== alvo) return;
+    editor.porVersiculo(v.ref, v.texto, v.traducao);
+    marcarVazio(); mudou();
+  },
+  async etiquetas() {
+    const alvo = atual, novas = await janelaEtiquetas();
+    if (!novas || atual !== alvo) return;
+    atual.etiquetas = novas;
+    marcarEtiquetas(); mudou();
+  },
+  // a anotação continua guardada; o estudo nasce com uma cópia do texto
+  async virarEstudo() {
+    voz.largar();
+    const n = atual;
+    if (vazio(n)) return avisar("Escreva algo antes de virar estudo");
+    await salvar();
+    const agora = Date.now(), id = crypto.randomUUID();
+    const blocos = n.texto.split("\n").filter(x => x.trim()).map(x => ({ t: "p", x: [[x.trim(), 0]] }));
+    await gravar({ id, titulo: n.titulo, base: "", etiquetas: [], pronto: false, blocos, criado: agora, mudado: agora, guardado: true });
+    volta = "#/estudos";
+    location.hash = `#/estudo/${id}`;
+    avisar("Estudo criado. A anotação continua guardada");
+  },
+  async excluir() {
+    voz.largar();
+    const alvo = atual, gaveta = secao, nota = ehNota();
+    if (!await perguntar(nota ? "Excluir esta anotação?" : "Excluir este estudo?", `${nota ? "Ela será apagada" : "Ele será apagado"} deste aparelho. Dá para desfazer só nos 10 segundos seguintes.`, "Excluir")) return;
+    clearTimeout(pendente); pendente = 0; atual = null;
+    await fila;
+    await apagar(alvo.id, gaveta);
+    location.hash = `#/${gaveta}`;
+    avisar(nota ? "Anotação excluída" : "Estudo excluído", alvo.guardado && (async () => {
+      try { await gravar(structuredClone(alvo), gaveta); } catch { return avisar("Não consegui trazer de volta."); }
+      await mostrarLista();
+      avisar(nota ? "Anotação de volta" : "Estudo de volta");
+    }));
+  },
+};
+
+document.addEventListener("click", ev => {
+  const acao = ev.target.closest("[data-acao]"), v = ev.target.closest("#texto [data-versiculo]");
+  if (ev.target.classList.contains("leque") || ev.target.closest(".opcoes a")) abrirLeque(false);
+  if (v) mudarVersiculo(v);
+  const ajuste = ev.target.closest("[data-ajuste]");
+  if (ajuste) mudarAjuste(ajuste.dataset.ajuste, ajuste.dataset.valor);
+  const msg = ev.target.closest("[data-mensagem]");
+  if (msg) { ev.preventDefault(); abrirMensagem(msg.href, msg.dataset.mensagem); }
+  const verso = ev.target.closest("[data-verso]");
+  if (verso && getSelection().isCollapsed) marcarVerso(verso);
+  if (acao) ACOES[acao.dataset.acao]();
+  const alfinete = ev.target.closest("[data-fixar]");
+  if (alfinete) {
+    const id = alfinete.dataset.fixar, fixar = alfinete.getAttribute("aria-pressed") !== "true";
+    guardarAjuste(id, s => { if (fixar) s.fixado = true; else delete s.fixado; }).then(() => {
+      lista.querySelector(`[data-fixar="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      avisar(fixar ? "Fixado no topo" : "Solto do topo");
+    });
+  }
+});
+document.addEventListener("input", ev => {
+  if (ev.target.id === "busca") { filtro[secao] = ev.target.value; mostrarLista(); }
+  else if (ev.target.id === "busca-escritura") { escrituras.filtro.texto = ev.target.value; escrituras.filtro.quantos = 50; clearTimeout(esperaBusca); esperaBusca = setTimeout(mostrarEscrituras, 200); }
+  else if (corrigindo && ev.target.closest("#texto")) guardarCorrecao();
+  else if (ev.target.closest("article")) { if (ehNota()) crescer(); else marcarVazio(); mudou(); }
+});
+// colar ou arrastar traz só o texto, sem o visual de outros lugares
+document.addEventListener("paste", ev => {
+  if (!ev.target.closest?.("#texto")) return;
+  ev.preventDefault();
+  document.execCommand("insertText", false, ev.clipboardData.getData("text/plain"));
+});
+document.addEventListener("drop", ev => { if (ev.target.closest?.("#texto")) ev.preventDefault(); });
+
+// uma aba antiga aberta segura os dados; ao fechar, esta continua sozinha
+document.addEventListener("outra-aba", () => { tela.innerHTML = `<p class="vazio">Feche as outras abas do Verbo para continuar aqui.</p>`; document.body.dataset.pagina = "escrituras"; });
+montarLista();
+addEventListener("hashchange", abrirRota);
+prepararSemInternet().catch(() => { /* sem isso o app funciona, só não abre offline */ });
+abrirRota().catch(() => avisar("Não consegui abrir os estudos guardados neste navegador."));

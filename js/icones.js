@@ -1,0 +1,22 @@
+const TRACOS = {
+  livro: "M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.500C17 4 14 4.500 12 6zM12 6v14.500",
+  microfone: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  escritura: "M6 3h11a1 1 0 0 1 1 1v17H7a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1zM5 19a2 2 0 0 1 2-2h11M9 7.500h5",
+  nota: "M5 4h14v11l-5 5H5zM14 20v-5h5M9 9h6M9 13h3",
+  comecar: "M8 5l11 7-11 7z", pausar: "M8 5v14M16 5v14", recomecar: "M4 5v5h5M4.500 10a8 8 0 1 1-.500 4",
+  compartilhar: "M12 15V4M8 8l4-4 4 4M5 12v8h14v-8",
+  grade: "M4 4h6.500v6.500H4zM13.500 4H20v6.500h-6.500zM4 13.500h6.500V20H4zM13.500 13.500H20V20h-6.500z",
+  fora: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+  lapis: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", relogio: "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 8v4l3 2", baixo: "M7 10l5 5 5-5",
+  filtro: "M4 7h16M7 12h10M10 17h4",
+  fixar: "M9 4h6l-1 6 3 4H7l3-4zM12 14v6",
+  mais: "M12 5v14M5 12h14", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4", voltar: "M15 5l-7 7 7 7",
+  lixeira: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
+  ajustes: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  certo: "M5 12.500l4.500 4.500L19 7.500",
+  topico: "M6 5v14M18 5v14M6 12h12", destaque: "M4 20h16M7 15l9-10 3 3-9 9H7z", etiqueta: "M4 4h8l8 8-8 8-8-8zM8 8h.01",
+  lista: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
+  lua: "M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z",
+  sol: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600L19 19M5 19l1.400-1.400M17.600 6.400L19 5",
+};
+export const icone = (nome, classe = "") => `<svg class="${classe}" viewBox="0 0 24 24" aria-hidden="true"><path d="${TRACOS[nome]}"/></svg>`;
