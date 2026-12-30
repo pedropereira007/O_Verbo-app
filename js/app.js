@@ -903,4 +903,4 @@ document.addEventListener("outra-aba", () => { tela.innerHTML = `<p class="vazio
 montarLista();
 addEventListener("hashchange", abrirRota);
 prepararSemInternet().catch(() => { /* sem isso o app funciona, só não abre offline */ });
-abrirRota().catch(() => avisar("Não consegui abrir os estudos guardados neste navegador."));
+abrirRota().catch(() => avisar("Não consegui abrir os estudos guardados neste navegador.")).finally(() => $("#abertura").remove());
