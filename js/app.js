@@ -1,5 +1,5 @@
 import { todos, ler, gravar, gravarVarios, apagar } from "./guardar.js";
-import { icone } from "./icones.js";
+import { icone, iconeCheio } from "./icones.js";
 import { semAcento, protegido as e, textoDe, lerBlocos, montarBlocos, criarVersiculo, paragrafoVazio } from "./texto.js";
 import { lerReferencia, LIVROS } from "./biblia.js";
 import * as editor from "./editor.js";
@@ -46,7 +46,7 @@ function avisar(texto, desfazer) {
 // ---- guardar: espera uma pausa na digitação e grava na ordem
 const ehNota = () => secao === "anotacoes";
 const vazio = s => !s.titulo.trim() && ("texto" in s ? !s.texto.trim() : !s.base.trim() && !s.blocos.length && !s.etiquetas.length);
-const situacao = texto => { const s = $("#situacao"); if (s) s.textContent = texto; };
+const situacao = texto => { const s = $("#situacao"); if (!s) return; s.textContent = texto; s.classList.toggle("salvo", texto === "Salvo"); s.classList.toggle("falhou", texto === "Não salvou"); };
 
 function mudou() {
   if (!atual || !$("#titulo")) return;
@@ -81,7 +81,7 @@ addEventListener("pagehide", salvar);
 function mostrarMenu(pagina) {
   const antes = menu.querySelector(".bolha")?.getBoundingClientRect();
   menu.innerHTML = `<h1>O Verbo</h1>${PAGINAS.map(([id, i, nome]) =>
-    `<a href="#/${id}" ${id === pagina ? 'aria-current="page"><span class="bolha"></span' : ""}><i>${icone(i)}</i>${nome}</a>`).join("")}
+    `<a href="#/${id}" ${id === pagina ? 'aria-current="page"><span class="bolha"></span' : ""}><i>${id === pagina ? iconeCheio(i) : icone(i)}</i>${nome}</a>`).join("")}
     <div class="leque"><div class="opcoes" role="group" aria-label="O que criar">${CRIAR.map(([rota, i, nome]) => `<a href="#/${rota}"><span>${nome}</span><i>${icone(i)}</i></a>`).join("")}</div>
     <button class="novo" data-acao="criar" aria-label="Criar" aria-expanded="false">${icone("mais")}<span>Novo</span></button></div>`;
   efeitos.porNoCanto(menu.querySelector(".leque"));
@@ -116,10 +116,24 @@ const cartao = s => `<div class="item"><a class="cartao" href="#/estudo/${e(s.id
   ${s.pronto && s.blocos.length ? `<a class="ja" href="#/ministrar/${e(s.id)}/${tempoDe(s)}/lista">${icone("comecar")}Ministrar<small>${tempoDe(s)} min</small></a>` : ""}</div>`;
 
 // sem título, a primeira linha faz esse papel
-function cartaoNota(n) {
-  const linhas = [n.titulo, ...n.texto.split("\n")].map(x => x.trim()).filter(Boolean);
-  return `<a class="cartao" href="#/anotacao/${e(n.id)}" ${n.id === atual?.id ? 'aria-current="true"' : ""}><span><b>${e((linhas[0] || "Sem título").slice(0, 120))}</b>
-    ${linhas[1] ? `<i class="trecho">${e(linhas.slice(1).join(" ").slice(0, 200))}</i>` : ""}<small>${dia(n.mudado)}</small></span></a>`;
+// as anotações vêm em grupos por data, com o dia no lugar do ícone
+function linhaNota(n) {
+  const linhas = [n.titulo, ...n.texto.split("\n")].map(x => x.trim()).filter(Boolean), d = new Date(n.mudado);
+  return `<a class="folha" href="#/anotacao/${e(n.id)}" ${n.id === atual?.id ? 'aria-current="true"' : ""}><time datetime="${d.toISOString()}"><b>${d.getDate()}</b>${d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "")}</time>
+    <span><b>${e((linhas[0] || "Sem título").slice(0, 120))}</b>${linhas[1] ? `<small>${e(linhas.slice(1).join(" ").slice(0, 200))}</small>` : ""}</span>${icone("voltar", "vira")}</a>`;
+}
+function grupoDaData(ms) {
+  const d = new Date(ms), dias = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5);
+  if (dias <= 0) return "Hoje";
+  if (dias === 1) return "Ontem";
+  if (dias <= 7) return "Últimos 7 dias";
+  const mes = d.toLocaleDateString("pt-BR", { month: "long", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  return mes[0].toUpperCase() + mes.slice(1);
+}
+function emGruposDeData(itens, linha) {
+  const grupos = new Map();
+  for (const n of itens) { const g = n.fixado ? "Fixados" : grupoDaData(n.mudado); grupos.set(g, [...(grupos.get(g) || []), n]); }
+  return [...grupos].map(([nome, ns]) => `<section class="ajuste"><h2>${nome}</h2><div>${ns.map(linha).join("")}</div></section>`).join("");
 }
 function dia(ms) {
   const d = new Date(ms), hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -137,12 +151,18 @@ async function escolherFiltro(titulo, opcoes, escolhido, botao = $(`[data-acao^=
   const espera = abrirJanela(`<h2>${titulo}</h2>${opcoes.map(([v, n, q]) => `<button value="${v}" ${v === escolhido ? 'aria-current="true"' : ""}>${n}<small>${q ?? ""}</small></button>`).join("")}`);
   janela.classList.add("filtro");
   janela.style.cssText = `margin:${Math.round(r.bottom + 8)}px auto auto ${Math.round(Math.max(12, x))}px;width:${largura}px;max-height:${Math.round(Math.max(160, innerHeight - r.bottom - 20))}px`;
+  if (janela.scrollHeight > janela.clientHeight + 1 && r.top > innerHeight - r.bottom) { // perto do fim da tela, abre para cima do botão
+    janela.style.maxHeight = `${Math.round(r.top - 20)}px`;
+    janela.style.marginTop = `${Math.round(Math.max(12, r.top - 8 - janela.offsetHeight))}px`;
+    janela.classList.add("acima");
+  }
   const v = await espera;
-  janela.classList.remove("filtro");
+  janela.classList.remove("filtro", "acima");
   janela.style.cssText = "";
   return v;
 }
 janela.addEventListener("click", ev => { if (ev.target === janela && (janela.classList.contains("filtro") || janela.classList.contains("troca"))) janela.close(); });
+addEventListener("resize", () => { if (janela.open && janela.classList.contains("filtro")) janela.close(); }); // girar o aparelho tira o botão do lugar
 function montarLista() {
   lista.dataset.modelo = modelo();
   lista.setAttribute("aria-label", ehNota() ? "Anotações" : "Estudos");
@@ -176,7 +196,7 @@ async function mostrarLista() {
   const palavras = semAcento(filtro[secao]).split(/\s+/).filter(Boolean);
   const textoTodo = s => semAcento((nota ? [s.titulo, s.texto] : [s.titulo, s.base, ...s.etiquetas, textoDe(s.blocos)]).join(" "));
   const achados = tudo.filter(s => (nota || filtro.situacao === "todos" || s.pronto === (filtro.situacao === "prontos")) && palavras.every(p => textoTodo(s).includes(p)));
-  $("#cartoes").innerHTML = (filtro[secao] ? "" : aviso) + (achados.map(nota ? cartaoNota : cartao).join("") || (tudo.length
+  $("#cartoes").innerHTML = (filtro[secao] ? "" : aviso) + ((nota ? emGruposDeData(achados, linhaNota) : modelo() === "grade" ? achados.map(cartao).join("") : emGruposDeData(achados, cartao)) || (tudo.length
     ? `<p class="vazio">${nota ? "Nenhuma anotação com essa busca." : filtro.estudos ? "Nenhum estudo com essa busca." : "Nenhum estudo aqui ainda."}</p>`
     : nota ? `<div class="vazio">${icone("nota")}<p>Guarde aqui ideias, frases do culto e o que quer pesquisar depois.</p><a class="botao" href="#/nova">Escrever anotação</a></div>`
       : `<div class="vazio">${icone("livro")}<p>Seu primeiro estudo começa aqui.</p><a class="botao" href="#/novo">Escrever estudo</a></div>`));
@@ -184,12 +204,12 @@ async function mostrarLista() {
 
 function mostrarNota(n) {
   atual = n;
-  tela.innerHTML = `<header><a class="so-icone voltar" href="#/anotacoes" aria-label="Voltar">${icone("voltar")}</a>
-      <span id="situacao" role="status">${n.guardado ? "Salvo" : ""}</span>
-      <button class="pilula" data-acao="virarEstudo">Virar estudo</button>
-      <button class="so-icone" data-acao="excluir" aria-label="Excluir anotação">${icone("lixeira")}</button></header>
-    <article><div class="abertura"><input id="titulo" placeholder="Título (opcional)" aria-label="Título" autocomplete="off"><small>${dia(n.criado)}</small></div>
-      <textarea id="nota" placeholder="Escreva sua anotação…" aria-label="Texto da anotação"></textarea></article>
+  tela.innerHTML = `<header class="navega"><a class="voltar" href="#/anotacoes">${icone("voltar")}Anotações</a><b>${new Date(n.criado).getFullYear() === new Date().getFullYear() ? dia(n.criado) : new Date(n.criado).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" }).replace(/ de |\./g, " ").replace(/ +/g, " ")}</b>
+      <span id="situacao" role="status"${n.guardado ? ' class="salvo">Salvo' : ">"}</span></header>
+    <article class="ajuste papel"><div><input id="titulo" placeholder="Título" aria-label="Título (opcional)" autocomplete="off">
+      <textarea id="nota" placeholder="Escreva sua anotação…" aria-label="Texto da anotação"></textarea></div></article>
+    <section class="ajuste acoes"><div><button data-acao="virarEstudo"><i>${icone("livro")}</i><b>Virar estudo</b>${icone("voltar", "vira")}</button>
+      <button class="apagar" data-acao="excluir"><i>${icone("lixeira")}</i><b>Excluir anotação</b></button></div></section>
     <button id="ouvir" data-acao="ouvir"></button>`;
   $("#titulo").value = n.titulo;
   $("#nota").value = n.texto;
@@ -268,16 +288,17 @@ const guiaDe = (s, min) => s.guias?.[min]?.blocos || guia.gerar(s.blocos, min);
 
 // ---- guia: monta na hora a partir do estudo; só o que foi corrigido à mão fica guardado
 let minutos = 15, corrigindo = false;
+const barraDoEstudo = (noGuia, fim) => `<header class="navega"><a class="voltar" href="${e(volta)}">${icone("voltar")}<span>${volta === "#/estudos" ? "Estudos" : "Bíblia"}</span></a>${lados(noGuia)}${fim}</header>`;
 function mostrarGuia(s, min) {
   atual = s; minutos = min; corrigindo = false;
   const feito = s.guias?.[min], blocos = guiaDe(s, min), ler = guia.leitura(s.blocos);
   const recado = feito && feito.origem !== guia.marcaDe(s.blocos)
     ? `<div class="recado"><p>O estudo mudou depois que você corrigiu este guia.</p><button data-acao="refazerGuia">Refazer do estudo</button><button data-acao="manterGuia">Manter assim</button></div>`
     : feito ? `<div class="recado calmo"><p>Guia corrigido por você.</p><button data-acao="refazerGuia">Refazer do estudo</button></div>`
-    : blocos.length && ler < min / 2 ? `<p class="dica">Estudo curto para ${min} minutos: lido em voz alta, dá ${ler < 1 ? "menos de 1 minuto" : `cerca de ${conta(Math.round(ler), "minuto", "minutos")}`}.</p>` : "";
-  tela.innerHTML = `<header><a class="so-icone voltar" href="${e(volta)}" aria-label="Voltar">${icone("voltar")}</a>${lados(true)}${blocos.length ? `<button class="so-icone" data-acao="corrigirGuia" aria-label="Corrigir este guia">${icone("lapis")}</button><button class="so-icone" data-acao="compartilharGuia" aria-label="Compartilhar este guia">${icone("compartilhar")}</button>` : ""}</header>
-    <section id="guia"><button class="tempo" data-acao="escolherTempo" aria-label="Tempo da palavra: ${conta(min, "minuto", "minutos")}. Mudar">${icone("relogio")}${min} min${icone("baixo")}</button>${recado}
-      ${blocos.length ? `<div class="guia-texto">${guia.mostrar(blocos)}</div>` : `<div class="vazio">${icone("livro")}<p>${feito ? "Este guia ficou vazio." : "Escreva o estudo, e o guia aparece aqui."}</p></div>`}</section>
+    : blocos.length && ler < min / 2 ? `<p class="dica fora">Estudo curto para ${min} minutos: lido em voz alta, dá ${ler < 1 ? "menos de 1 minuto" : `cerca de ${conta(Math.round(ler), "minuto", "minutos")}`}.</p>` : "";
+  tela.innerHTML = `${barraDoEstudo(true, `<div class="botoes">${blocos.length ? `<button class="so-icone" data-acao="corrigirGuia" aria-label="Corrigir este guia">${icone("lapis")}</button><button class="so-icone" data-acao="compartilharGuia" aria-label="Compartilhar este guia">${icone("compartilhar")}</button>` : ""}</div>`)}
+    <section id="guia"><div class="ajuste"><div><button data-acao="escolherTempo" aria-haspopup="dialog"><i>${icone("relogio")}</i><b>Tempo da palavra</b><span>${min} min</span>${icone("escolher")}</button></div></div>${recado}
+      ${blocos.length ? `<div class="ajuste papel"><div><div class="guia-texto">${guia.mostrar(blocos)}</div></div></div>` : `<div class="vazio">${icone("livro")}<p>${feito ? "Este guia ficou vazio." : "Escreva o estudo, e o guia aparece aqui."}</p></div>`}</section>
     ${blocos.length ? `<a class="flutua" href="#/ministrar/${e(s.id)}/${min}">${icone("comecar")}Ministrar</a>` : ""}`;
 }
 function guardarCorrecao() {
@@ -291,16 +312,19 @@ const LETRA = { min: 18, max: 48, passo: 3, padrao: 27 };
 const letra = () => Math.min(LETRA.max, Math.max(LETRA.min, Number(lembrar.ler("verbo-letra")) || LETRA.padrao));
 function mostrarMinistrar(s, min, daLista) {
   atual = s; minutos = min;
-  tela.innerHTML = `<header><a class="so-icone" href="${daLista ? "#/estudos" : `#/guia/${e(s.id)}/${min}`}" aria-label="${daLista ? "Voltar para a lista" : "Voltar para o guia"}">${icone("voltar")}</a>
-      <button id="relogio" data-acao="relogio"></button><button class="so-icone" id="recomecar" data-acao="recomecar" aria-label="Recomeçar o relógio">${icone("recomecar")}</button></header>
+  tela.innerHTML = `<header class="navega"><a class="voltar" href="${daLista ? "#/estudos" : `#/guia/${e(s.id)}/${min}`}">${icone("voltar")}<span>${daLista ? "Estudos" : "Guia"}</span></a>
+      <button id="relogio" data-acao="relogio"><i><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16"/><circle class="resta" cx="18" cy="18" r="16" pathLength="100"/></svg><u></u></i><b></b></button>
+      <div class="botoes"><button class="so-icone" id="recomecar" data-acao="recomecar" aria-label="Recomeçar o relógio">${icone("recomecar")}</button></div></header>
     <div class="guia-texto" style="font-size:${letra()}px"><small>${e([s.titulo.trim(), s.base.trim()].filter(Boolean).join(" • "))}</small>${guia.mostrar(guiaDe(s, min))}</div>
-    <div class="rodape"><button data-acao="letraMenor" aria-label="Diminuir a letra">A−</button><button data-acao="letraMaior" aria-label="Aumentar a letra" class="maior">A+</button></div>`;
+    <div class="letra" role="group" aria-label="Tamanho da letra"><button data-acao="letraMenor" aria-label="Diminuir a letra">A</button><button data-acao="letraMaior" aria-label="Aumentar a letra">A</button></div>`;
   relogio.abrir(`${s.id}/${min}`, min, () => {
     const b = $("#relogio"), falta = relogio.resta(), corre = relogio.correndo(), mostra = relogio.mostrador(falta);
-    if (!b) return;
-    if (b.dataset.visto === `${mostra}${corre}`) return;
+    if (!b || b.dataset.visto === `${mostra}${corre}`) return;
     b.dataset.visto = `${mostra}${corre}`;
-    b.innerHTML = `${icone(corre ? "pausar" : "comecar")}${mostra}`;
+    b.querySelector("b").textContent = mostra;
+    b.querySelector("u").innerHTML = icone(corre ? "pausar" : "comecar");
+    // o anel esvazia junto com o tempo
+    b.querySelector(".resta").style.strokeDasharray = `${Math.max(0, Math.min(100, falta / (min * 600)))} 100`;
     b.setAttribute("aria-label", `${corre ? "Pausar" : "Começar"} o relógio, ${mostra}`);
     b.className = falta <= 0 ? "acabou" : falta <= 60000 ? "fim" : "";
     $("#recomecar").style.visibility = !corre && relogio.usado() ? "" : "hidden";
@@ -318,13 +342,14 @@ function mudarLetra(passo) {
 
 function mostrarEstudo(s) {
   atual = s;
-  tela.innerHTML = `<header><a class="so-icone voltar" href="${e(volta)}" aria-label="Voltar">${icone("voltar")}</a>${lados(false)}
-      <button class="so-icone" data-acao="excluir" aria-label="Excluir estudo">${icone("lixeira")}</button></header>
-    <article><div class="abertura"><input id="titulo" placeholder="Título do estudo" aria-label="Título" autocomplete="off">
-      <label class="base">${icone("escritura")}<input id="base" placeholder="Texto bíblico, como João 10:1-18" aria-label="Texto bíblico" autocomplete="off"><span id="situacao" role="status">${s.guardado ? "Salvo" : ""}</span></label>
-      <div class="linha"><button class="situacao" data-acao="pronto"></button><button id="etiquetas" data-acao="etiquetas" aria-label="Mudar etiquetas"></button></div></div>
-      <div id="texto" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do estudo" data-dica="Escreva seu estudo…"></div>
-      <div class="comecos"><h2>Por onde começar</h2>${COMECOS.map(([a, i, n, d]) => `<button data-acao="${a}">${icone(i)}<span><b>${n}</b><small>${d}</small></span></button>`).join("")}</div></article>
+  tela.innerHTML = `${barraDoEstudo(false, `<span id="situacao" role="status"${s.guardado ? ' class="salvo">Salvo' : ">"}</span>`)}
+    <article class="ajuste papel"><div><input id="titulo" placeholder="Título do estudo" aria-label="Título" autocomplete="off">
+      <label class="base">${icone("escritura")}<input id="base" placeholder="Texto bíblico" aria-label="Texto bíblico" autocomplete="off"></label>
+      <div id="texto" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do estudo" data-dica="Escreva seu estudo…"></div></div></article>
+    <section class="ajuste comecos"><h2>Por onde começar</h2><div>${COMECOS.map(([a, i, n, d]) => `<button data-acao="${a}"><i>${icone(i)}</i><b>${n}<small>${d}</small></b></button>`).join("")}</div></section>
+    <section class="ajuste acoes"><div><button data-acao="pronto" role="switch"><i>${icone("certo")}</i><b>Pronto para ministrar</b><u class="chave"></u></button>
+      <button data-acao="etiquetas"><i>${icone("etiqueta")}</i><b>Etiquetas</b><span id="etiquetas"></span>${icone("voltar", "vira")}</button>
+      <button class="apagar" data-acao="excluir"><i>${icone("lixeira")}</i><b>Excluir estudo</b></button></div></section>
     <div id="barra" role="toolbar" aria-label="Formatar o texto">${BARRA.map(([a, i, n, liga]) =>
       `<button data-acao="${a}" ${liga ? 'aria-pressed="false"' : ""}>${icone(i)}${n}</button>`).join("")}</div>`;
   editor.esquecer();
@@ -339,12 +364,8 @@ const COMECOS = [["versiculo", "escritura", "Colocar o versículo", "O texto que
 const ROTEIRO = ["Contexto", "O que o texto diz", "O que aprendo", "Como aplicar"];
 const BARRA = [["topico", "topico", "Tópico", 1], ["versiculo", "escritura", "Versículo"], ["destacar", "destaque", "Destacar"], ["lista", "lista", "Lista", 1], ["etiquetas", "etiqueta", "Etiqueta"]];
 const marcarVazio = () => $("#texto").classList.toggle("sem-texto", !$("#texto").textContent.trim() && !$("#texto").querySelector("h2, li"));
-const marcarEtiquetas = () => { $("#etiquetas").innerHTML = chips(atual.etiquetas) || `<em class="por">+ Etiqueta</em>`; };
-function marcarPronto() {
-  const b = $('[data-acao="pronto"]');
-  b.textContent = atual.pronto ? "Pronto" : "Em andamento";
-  b.classList.toggle("certo", atual.pronto);
-}
+const marcarEtiquetas = () => { $("#etiquetas").innerHTML = chips(atual.etiquetas) || "nenhuma"; };
+const marcarPronto = () => $('[role="switch"]').setAttribute("aria-checked", !!atual.pronto);
 
 let vezBiblia = 0, esperaBusca = 0;
 async function mostrarEscrituras() {
@@ -624,31 +645,34 @@ const conta = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const contar = (estudos, notas) => [estudos && conta(estudos, "estudo", "estudos"), notas && conta(notas, "anotação", "anotações")].filter(Boolean).join(" e ");
 const tudoGuardado = async () => ({ estudos: await todos(), anotacoes: await todos("anotacoes") });
 
+// cada escolha é uma linha que mostra o valor de agora e abre as opções ao tocar
+const AJUSTES = {
+  tema: { nome: "Tema", desenho: () => document.documentElement.dataset.tema === "claro" ? "sol" : "lua", atual: () => temaEscolhido(), opcoes: [["claro", "Claro"], ["escuro", "Escuro"], ["auto", "Automático", "igual ao aparelho"]], mudar: usarTema },
+  escrita: { nome: "Tamanho da letra", desenho: () => "letra", atual: () => tamanhoEscrita(), opcoes: [["90", "Menor"], ["100", "Normal"], ["120", "Grande"], ["140", "Maior"]], mudar: v => usarEscrita(Number(v)) },
+  traducao: { nome: "Tradução inicial", desenho: () => "escritura", atual: () => traducaoPadrao() || "outra", opcoes: [["NBV", "Viva"], ["MSG", "A Mensagem", "usa internet"], ["outra", "Outra"]] },
+  lembrar: { nome: "Lembrar a cada", desenho: () => "sino", atual: () => diasBackup(), opcoes: [["7", "7 dias"], ["14", "14 dias"], ["30", "30 dias"], ["0", "Nunca"]] },
+};
 async function mostrarAjustes() {
-  const g = await tudoGuardado();
-  // cada linha: [valor, nome, desenho]
-  const escolha = (ajuste, nome, atual, opcoes) => `<div class="dupla" role="group" aria-label="${nome}">${opcoes.map(([v, n, i]) =>
-    `<button data-ajuste="${ajuste}" data-valor="${v}" aria-pressed="${String(v) === String(atual)}">${i ? icone(i) : ""}${n}</button>`).join("")}</div>`;
+  const g = await tudoGuardado(), feito = lembrar.ler("verbo-backup");
+  const miolo = (desenho, nome, valor, fim) => `<i>${icone(desenho)}</i><b>${nome}</b><span>${valor}</span>${fim}`;
+  const escolha = id => { const a = AJUSTES[id]; return `<button data-ajuste="${id}" aria-haspopup="dialog">${miolo(a.desenho(), a.nome, a.opcoes.find(([v]) => v === String(a.atual()))?.[1] ?? "", icone("escolher"))}</button>`; };
+  const acao = (id, desenho, nome) => `<button data-acao="${id}">${miolo(desenho, nome, "", icone("voltar", "vira"))}</button>`;
   tela.innerHTML = `${topo("Ajustes")}
-    <section class="ajuste"><h2>Aparência</h2>${escolha("tema", "Aparência", temaEscolhido(), [["claro", "Claro", "sol"], ["escuro", "Escuro", "lua"], ["auto", "Automática"]])}
-      <p class="nota">Automática acompanha o modo claro ou escuro do aparelho.</p></section>
-    <section class="ajuste"><h2>Tamanho da letra</h2>${escolha("escrita", "Tamanho da letra", tamanhoEscrita(), [[90, "Menor"], [100, "Normal"], [120, "Grande"], [140, "Maior"]])}
-      <p class="exemplo">O Senhor é o meu pastor. Ele me dá tudo de que preciso!</p>
-      <p class="nota">Vale para estudos, guia, anotações e Bíblia. A tela Ministrar tem os botões A− e A+ dela.</p></section>
-    <section class="ajuste"><h2>Tradução que abre primeiro</h2>${escolha("traducao", "Tradução que abre primeiro", traducaoPadrao() || "outra", [["NBV", "Viva"], ["MSG", "A Mensagem"], ["outra", "Outra"]])}
-      <p class="nota">Ao colocar um versículo no estudo. A Mensagem precisa de internet.</p></section>
-    <section class="ajuste"><h2>Backup</h2><p>Guardado neste aparelho: ${contar(g.estudos.length, g.anotacoes.length) || "nada ainda"}.<br>Último backup: ${quando(lembrar.ler("verbo-backup"))}</p>
-      <button class="botao" data-acao="fazerBackup">Fazer backup</button><button class="botao simples" data-acao="escolherBackup">Restaurar um backup</button>
-      <h3>Lembrar de fazer a cada</h3>${escolha("lembrar", "Lembrar do backup a cada", diasBackup(), [[7, "7 dias"], [14, "14 dias"], [30, "30 dias"], [0, "Nunca"]])}</section>
-    <small class="fonte">O Verbo, versão ${VERSAO}</small>`;
+    <div class="sobre"><img src="icones/icone-192.png" alt="" decoding="sync"><p><b>O Verbo</b><span class="fonte">Versão ${VERSAO}</span></p></div>
+    <section class="ajuste"><h2>Aparência</h2><div>${escolha("tema")}${escolha("escrita")}<p class="exemplo">O Senhor é o meu pastor. Ele me dá tudo de que preciso!</p></div>
+      <small>O tamanho vale para estudos, guia, anotações e Bíblia. A tela Ministrar tem o tamanho dela, no canto de baixo.</small></section>
+    <section class="ajuste"><h2>Bíblia</h2><div>${escolha("traducao")}</div>
+      <small>É a que abre primeiro quando você coloca um versículo no estudo.</small></section>
+    <section class="ajuste"><h2>Backup</h2><div><p class="informe${feito ? "" : " falta"}">${miolo("relogio", "Último backup", quando(feito), "")}</p>${acao("fazerBackup", "baixar", "Fazer backup")}${acao("escolherBackup", "subir", "Restaurar um backup")}${escolha("lembrar")}</div>
+      <small>${contar(g.estudos.length, g.anotacoes.length) ? `Você tem ${contar(g.estudos.length, g.anotacoes.length)} só neste aparelho. O backup é a sua cópia de segurança.` : "Ainda não há nada para guardar."}</small></section>`;
 }
-async function mudarAjuste(ajuste, valor) {
-  if (ajuste === "tema") usarTema(valor);
-  else if (ajuste === "escrita") usarEscrita(Number(valor));
-  else lembrar.por(`verbo-${ajuste}`, valor);
-  if (location.hash !== "#/ajustes") return;
+async function escolherAjuste(id) {
+  const a = AJUSTES[id], linha = () => tela.querySelector(`[data-ajuste="${id}"]`);
+  const v = await escolherFiltro(a.nome, a.opcoes, String(a.atual()), linha().querySelector("span"));
+  if (!v || location.hash !== "#/ajustes") return;
+  if (a.mudar) a.mudar(v); else lembrar.por(`verbo-${id}`, v);
   await mostrarAjustes();
-  tela.querySelector(`[data-ajuste="${ajuste}"][aria-pressed="true"]`)?.focus({ preventScroll: true });
+  linha()?.focus({ preventScroll: true });
 }
 
 async function restaurar(arquivo) {
@@ -750,7 +774,7 @@ const ACOES = {
   },
   async escolherTempo() {
     const id = atual.id, livre = !guia.TEMPOS.includes(minutos);
-    const v = await escolherFiltro("Tempo da palavra", [...guia.TEMPOS.map(n => [String(n), `${n} minutos`]), ["outro", livre ? `Outro: ${conta(minutos, "minuto", "minutos")}` : "Outro"]], livre ? "outro" : String(minutos), $(".tempo"));
+    const v = await escolherFiltro("Tempo da palavra", [...guia.TEMPOS.map(n => [String(n), `${n} minutos`]), ["outro", livre ? `Outro: ${conta(minutos, "minuto", "minutos")}` : "Outro"]], livre ? "outro" : String(minutos), $('[data-acao="escolherTempo"] span'));
     const n = v === "outro" ? await janelaTempo() : Number(v);
     if (n && atual?.id === id) usarTempo(n);
   },
@@ -766,9 +790,9 @@ const ACOES = {
     editor.esquecer();
     montarBlocos(caixa, guiaDe(atual, minutos));
     $("#guia .recado, #guia .dica")?.remove();
-    caixa.insertAdjacentHTML("beforebegin", `<p class="dica">Mude, apague ou acrescente. O estudo continua como está.</p>`);
+    caixa.closest(".papel").insertAdjacentHTML("beforebegin", `<p class="dica fora">Mude, apague ou acrescente. O estudo continua como está.</p>`);
     $(".flutua").outerHTML = `<div class="rodape"><span id="situacao" role="status"></span><button class="cheio" data-acao="corrigirGuia">Concluir</button></div>`;
-    $(".tempo").disabled = true;
+    $('[data-acao="escolherTempo"]').disabled = true;
     for (const b of tela.querySelectorAll("header button.so-icone")) b.style.visibility = "hidden";
     caixa.focus({ preventScroll: true });
   },
@@ -886,7 +910,7 @@ document.addEventListener("click", ev => {
   if (ev.target.classList.contains("leque") || ev.target.closest(".opcoes a")) abrirLeque(false);
   if (v) mudarVersiculo(v);
   const ajuste = ev.target.closest("[data-ajuste]");
-  if (ajuste) mudarAjuste(ajuste.dataset.ajuste, ajuste.dataset.valor);
+  if (ajuste) escolherAjuste(ajuste.dataset.ajuste);
   const msg = ev.target.closest("[data-mensagem]");
   if (msg) { ev.preventDefault(); abrirMensagem(msg.href, msg.dataset.mensagem); }
   const verso = ev.target.closest("[data-verso]");
