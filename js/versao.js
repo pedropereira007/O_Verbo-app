@@ -1,2 +1,2 @@
 // Ao publicar uma mudança, aumentar aqui e em sw.js.
-export const VERSAO = "2.17.0";
+export const VERSAO = "2.19.0";

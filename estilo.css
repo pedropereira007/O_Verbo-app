@@ -177,6 +177,8 @@ dialog.filtro { padding:0; border-radius:16px; background:color-mix(in srgb, var
 .filtro i { flex:none; width:19px; height:19px; color:var(--cor); } .filtro i svg { width:19px; height:19px; stroke-width:2.4; } .filtro span { flex:1; } .filtro small { margin:0; font-size:14.5px; font-weight:500; text-align:left; } .filtro [aria-current] { font-weight:700; } :is(.filtro, .ajuste) button:focus-visible { outline-offset:-3px; border-radius:14px; }
 @media (hover:hover) { .filtro button:hover { background:color-mix(in srgb, var(--texto) 6%, transparent); } }
 dialog label { display:block; font-size:14px; color:var(--leve); margin-top:14px; } dialog input, dialog textarea { display:block; width:100%; margin-top:5px; padding:11px 13px; font:inherit; font-size:17px; color:var(--texto); background:var(--campo); border:2px solid transparent; border-radius:16px; outline:0; resize:vertical; } dialog :is(input, textarea):focus { border-color:var(--cor); }
+.versoes { list-style:none; margin:-6px 0 18px; padding:2px 14px; border-radius:14px; background:var(--campo); } .versoes li { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; padding:10px 0; font-size:15px; } .versoes li + li { border-top:1px solid var(--traco); } .versoes span { flex:1 0 100%; font-size:13.5px; color:var(--leve); } .versoes b { font-weight:700; } .versoes em { margin:0; padding:1px 9px; border-radius:8px; background:var(--claro); font-size:12.5px; }
+dialog .todos { display:flex; align-items:center; gap:10px; min-height:44px; margin:-8px 0 10px; font-size:15px; color:var(--texto); } dialog .todos input { flex:none; width:22px; height:22px; margin:0; padding:0; accent-color:var(--cheio); }
 dialog .erro { color:var(--erro-letra); font-size:14px; margin:10px 0; min-height:20px; } .tirar { color:var(--erro-letra) !important; }
 .usadas { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } .usadas button { min-height:38px; padding:0 12px; font-size:14px; background:var(--campo); border-radius:99px; } .usadas [aria-pressed="true"] { background:var(--cheio); color:#fff; }
 #aviso { position:fixed; z-index:3; left:50%; bottom:100px; transform:translateX(-50%); width:max-content; max-width:90vw; background:var(--texto); color:var(--fundo); border-radius:20px; padding:10px 16px; font-weight:700; } #aviso:empty { display:none; } #aviso button { min-height:36px; margin:-6px -6px -6px 14px; padding:0 14px; border-radius:99px; background:var(--fundo); color:var(--cor); font-weight:700; }
@@ -195,27 +197,25 @@ dialog small { text-align:center; margin-top:4px; }
 .topo-site { display:flex; align-items:center; gap:8px; padding:0 12px 8px 20px; } .topo-site b { flex:1; min-width:0; font-size:18px; line-height:1.25; } .topo-site small { text-align:left; margin:0; }
 .site-dentro { flex:1; min-height:0; position:relative; background:var(--fundo); } .site-dentro p { padding:40px 28px; text-align:center; } .site-dentro iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
 .colar { display:flex; align-items:center; gap:8px; padding:10px 12px; } #mensagem .colar textarea { flex:1; min-width:0; margin:0; resize:none; font-size:16px; } .colar button { min-height:48px; padding:0 20px; border-radius:99px; background:var(--cheio); color:#fff; font-weight:700; }
+/* tela grande: o mesmo menu do celular, numa peça no centro, com a lista e o estudo lado a lado */
 @media (min-width:900px) {
-  #atualizar { left:auto; right:24px; bottom:24px; width:390px; }
+  #atualizar { bottom:98px; } body:has(#atualizar:not([hidden])) #aviso { bottom:184px; }
   .navega { margin:-24px -40px 22px; padding:7px 40px; }
   #mensagem { width:min(860px, calc(100vw - 60px)); height:min(860px, 90dvh); border-radius:26px; padding:14px 0 6px; overflow:hidden; }
-  body { display:grid; grid-template-columns:210px 330px minmax(0, 1fr); }
-  #menu, [data-pagina="estudo"] #menu { position:sticky; top:0; height:100dvh; display:flex; flex-direction:column; align-items:stretch; gap:6px; border:0; border-right:1px solid var(--traco); padding:24px 14px; }
-  #menu::before, .bolha { display:none; } #menu h1 { display:block; margin:0 8px 18px; } #menu a { flex:none; display:flex; align-items:center; gap:10px; min-height:46px; padding:0 14px; border-radius:99px; font-size:16px; color:var(--texto); } #menu i { width:auto; margin:0; border:0; background:none; }
-  #menu [aria-current] { background:var(--claro); color:var(--cor); } .leque { order:-1; position:relative; margin:0 0 14px; } .leque .novo { width:100%; height:48px; display:flex; align-items:center; justify-content:center; gap:10px; font-weight:700; } #menu h1 { order:-2; } .leque .novo span { display:inline; }
-  .opcoes { position:absolute; top:56px; bottom:auto; left:0; right:auto; align-items:stretch; gap:2px; padding:8px; border-radius:22px; background:var(--janela); box-shadow:0 8px 28px #0003; } #menu .opcoes a { flex-direction:row-reverse; justify-content:flex-end; white-space:nowrap; min-height:46px; padding:0 18px 0 12px; color:var(--texto); } #menu .opcoes a:hover { background:var(--claro); } #menu .opcoes i { width:26px; height:26px; background:none; } .leque.aberto::before { background:#0003; }
-  #lista { display:block; margin:0; padding:24px 16px; height:100dvh; overflow-y:auto; position:sticky; top:0; border-right:1px solid var(--traco); } #lista h1 { font-size:22px; }
-  #menu a[href="#/ajustes"] { margin-top:auto; }
-  #tela, [data-pagina="estudos"] #tela { display:block; width:100%; padding:24px 40px 60px; } .voltar { visibility:hidden; }
-  #ouvir { order:3; position:sticky; bottom:16px; margin-top:auto; box-shadow:0 0 0 8px var(--fundo); }
-  .flutua { position:sticky; bottom:20px; align-self:flex-end; margin-top:auto; }
+  body { display:grid; grid-template-columns:370px minmax(0, 1fr); }
+  #menu, [data-pagina="estudo"] #menu { display:flex; width:470px; margin:0 auto; bottom:16px; padding:8px 12px 8px 7px; border:1px solid var(--traco); border-radius:26px; box-shadow:0 8px 28px #0002; } #menu::before { border-radius:25px; } body:has(.rodape) #menu { display:none; }
+  .leque { position:relative; } #menu:has(.leque.aberto) { z-index:4; } .opcoes { position:absolute; right:0; bottom:60px; } #menu .opcoes a { white-space:nowrap; } #menu > a:hover { color:var(--cor); }
+  #lista { display:block; width:100%; margin:0; padding:24px 18px 120px; height:100dvh; overflow-y:auto; position:sticky; top:0; border-right:1px solid var(--traco); }
+  #tela, [data-pagina="estudos"] #tela { display:block; width:100%; max-width:880px; padding:24px 40px 120px; } .voltar { visibility:hidden; } #tela:has(.sobre) { max-width:700px; }
+  #ouvir { order:3; position:sticky; bottom:98px; margin-top:auto; box-shadow:0 0 0 8px var(--fundo); }
+  .flutua { position:sticky; bottom:24px; align-self:flex-end; margin-top:auto; }
   .ler { margin:-24px -40px 16px; padding:14px 40px 10px; }
   .rodape { position:sticky; bottom:0; margin-top:auto; }
 
   #tela { display:flex !important; flex-direction:column; } #barra { order:1; position:sticky; top:72px; bottom:auto; box-shadow:0 0 0 8px var(--fundo); gap:4px; margin-bottom:20px; } #barra button { display:flex; align-items:center; justify-content:center; gap:7px; min-height:42px; font-size:14px; } #barra svg { margin:0; width:20px; height:20px; } #tela article, .acoes, .comecos { order:2; }
-  body[data-pagina="estudos"]:has([data-modelo="grade"][data-secao="estudos"]) { grid-template-columns:210px minmax(0, 1fr); } [data-pagina="estudos"] #lista[data-modelo="grade"][data-secao="estudos"] { max-width:none; border:0; padding:24px 40px; } [data-pagina="estudos"] #lista[data-modelo="grade"][data-secao="estudos"] + #tela { display:none !important; }
+  body[data-pagina="estudos"]:has([data-modelo="grade"][data-secao="estudos"]) { grid-template-columns:minmax(0, 1fr); } [data-pagina="estudos"] #lista[data-modelo="grade"][data-secao="estudos"] { max-width:1080px; margin:0 auto; border:0; padding:24px 40px 120px; height:auto; overflow:visible; position:static; } [data-pagina="estudos"] #lista[data-modelo="grade"][data-secao="estudos"] + #tela { display:none !important; }
   [data-pagina="estudos"] [data-modelo="grade"][data-secao="estudos"] #cartoes { grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); }
-  #escolhidos { left:auto; right:40px; bottom:24px; width:min(480px, calc(100vw - 300px)); }
-  [data-pagina="escrituras"] { grid-template-columns:210px minmax(0, 1fr); } [data-pagina="escrituras"] #lista { display:none; }
+  #escolhidos { bottom:98px; width:480px; margin:0 auto; }
+  [data-pagina="escrituras"] { grid-template-columns:minmax(0, 1fr); } [data-pagina="escrituras"] #lista { display:none; }
 }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after, *::backdrop { transition:none !important; animation:none !important; } }

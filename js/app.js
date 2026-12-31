@@ -692,6 +692,8 @@ async function mostrarAjustes() {
       <small>O tamanho vale para estudos, guia, anotações e Bíblia. A tela Ministrar tem o tamanho dela, no canto de baixo.</small></section>
     <section class="ajuste"><h2>Bíblia</h2><div>${escolha("traducao")}</div>
       <small>É a que abre primeiro quando você coloca um versículo no estudo.</small></section>
+    <section class="ajuste"><h2>Outro aparelho</h2><div>${acao("enviarAparelho", "compartilhar", "Enviar para outro aparelho")}${acao("escolherBackup", "baixar", "Receber de outro aparelho")}</div>
+      <small>Envie o arquivo daqui e, no outro aparelho, toque em Receber. Os estudos se juntam aos que já estão lá, sem repetir.</small></section>
     <section class="ajuste"><h2>Backup</h2><div><p class="informe${feito ? "" : " falta"}">${miolo("relogio", "Último backup", quando(feito), "")}</p>${acao("fazerBackup", "baixar", "Fazer backup")}${acao("escolherBackup", "subir", "Restaurar um backup")}${escolha("lembrar")}</div>
       <small>${contar(g.estudos.length, g.anotacoes.length) ? `Você tem ${contar(g.estudos.length, g.anotacoes.length)} só neste aparelho. O backup é a sua cópia de segurança.` : "Ainda não há nada para guardar."}</small></section>`;
 }
@@ -704,22 +706,44 @@ async function escolherAjuste(id) {
   linha()?.focus({ preventScroll: true });
 }
 
+// o mesmo estudo está diferente nos dois aparelhos: a pessoa escolhe. Devolve "novo", "dois" ou "" se desistiu
+async function escolherVersao({ gaveta, meu, veio }, faltam) {
+  const linha = (onde, s, outro) => `<li><span>${onde}</span><b>${dia(s.mudado)}</b>${s.mudado > outro.mudado ? "<em>mais novo</em>" : ""}</li>`;
+  const v = await abrirJanela(`<h2>${e(backup.nomeDe(veio.mudado > meu.mudado ? veio : meu))}</h2><p>${gaveta === "anotacoes" ? "Esta anotação" : "Este estudo"} está diferente nos dois aparelhos.</p>
+    <ul class="versoes">${linha("Neste aparelho", meu, veio)}${linha("No que chegou", veio, meu)}</ul>
+    ${faltam ? `<label class="todos"><input type="checkbox" id="para-todos"> Fazer igual com ${faltam === 1 ? "o outro que está diferente" : `os outros ${faltam} que estão diferentes`}</label>` : ""}
+    <button class="botao" value="dois">Guardar os dois</button><button class="botao simples" value="novo">Ficar com o mais novo</button><button class="botao simples" value="nao">Cancelar</button>`);
+  return { v: ["dois", "novo"].includes(v) ? v : "", todos: !!$("#para-todos")?.checked };
+}
 async function restaurar(arquivo) {
   await salvar();
   let r;
   try { r = backup.comparar(await arquivo.text(), await tudoGuardado()); }
   catch (erro) { return avisar(erro.message); }
-  const { estudos: s, anotacoes: a } = r;
-  const n = s.novos.length + s.trocar.length + a.novos.length + a.trocar.length;
-  if (!n) return avisar(r.iguais ? "Tudo já está em dia com este backup" : "Este backup está vazio");
-  const novos = contar(s.novos.length, a.novos.length), trocar = contar(s.trocar.length, a.trocar.length);
-  const partes = [novos && `Vai entrar: ${novos}.`, trocar && `Vai ser trocado pela versão mais nova, do backup: ${trocar}.`,
-    r.ruins && `Com defeito e fora da restauração: ${r.ruins}.`, "Nada será apagado."].filter(Boolean);
-  if (!await perguntar("Restaurar este backup?", partes.join(" "), "Restaurar", "")) return;
-  try { await gravarVarios({ estudos: [...s.novos, ...s.trocar], anotacoes: [...a.novos, ...a.trocar] }); } catch { return avisar("Não consegui restaurar. Nada foi mudado."); }
+  const gravar = { estudos: [...r.estudos.novos, ...r.estudos.trocar], anotacoes: [...r.anotacoes.novos, ...r.anotacoes.trocar] };
+  const conflitos = [...r.estudos.conflitos, ...r.anotacoes.conflitos], copias = { estudos: 0, anotacoes: 0 }, trocar = { estudos: r.estudos.trocar.length, anotacoes: r.anotacoes.trocar.length };
+  if (!gravar.estudos.length && !gravar.anotacoes.length && !conflitos.length) return avisar(r.iguais ? "Tudo já está em dia com este arquivo" : "Este arquivo está vazio");
+  let resposta = "";
+  for (const [i, c] of conflitos.entries()) {
+    if (!resposta) {
+      const { v, todos } = await escolherVersao(c, conflitos.length - i - 1);
+      if (!v) return avisar("Nada foi mudado");
+      if (todos) resposta = v;
+      c.v = v;
+    } else c.v = resposta;
+    if (c.velho === c.meu) { gravar[c.gaveta].push(c.veio); trocar[c.gaveta]++; }
+    if (c.v === "dois") { gravar[c.gaveta].push(backup.copiaDe(c.velho)); copias[c.gaveta]++; }
+  }
+  const lista = o => contar(o.estudos, o.anotacoes), total = contar(gravar.estudos.length, gravar.anotacoes.length);
+  if (!total) return avisar("Ficou o que já estava aqui, que é o mais novo");
+  const novos = contar(r.estudos.novos.length, r.anotacoes.novos.length);
+  const partes = [novos && `Vai entrar: ${novos}.`, lista(trocar) && `Vai ficar com a versão mais nova: ${lista(trocar)}.`, lista(copias) && `Versão mais antiga guardada como cópia: ${lista(copias)}.`,
+    r.ruins && `Com defeito e fora: ${r.ruins}.`, "O que só existe neste aparelho continua aqui."].filter(Boolean);
+  if (!await perguntar("Trazer para este aparelho?", partes.join(" "), "Trazer", "")) return;
+  try { await gravarVarios(gravar); } catch { return avisar("Não consegui trazer. Nada foi mudado."); }
   atual = null;
   await abrirRota();
-  avisar(`Restaurado: ${contar(s.novos.length + s.trocar.length, a.novos.length + a.trocar.length)}`);
+  avisar("Pronto, está tudo junto neste aparelho");
 }
 $("#arquivo").addEventListener("change", ev => {
   const [arquivo] = ev.target.files;
@@ -801,14 +825,15 @@ const ACOES = {
   },
   limparFiltro() { filtro.situacao = "todos"; montarLista(); mostrarLista(); },
   ouvir,
-  async fazerBackup() {
+  enviarAparelho() { return ACOES.fazerBackup("Arquivo pronto. No outro aparelho, toque em Receber"); },
+  async fazerBackup(recado = "Backup feito. Guarde o arquivo em lugar seguro") {
     await salvar();
     const g = await tudoGuardado();
     if (!g.estudos.length && !g.anotacoes.length) { janela.close(); return avisar("Ainda não há nada para guardar"); }
     if (!await backup.entregar(backup.montar(g))) return;
     lembrar.por("verbo-backup", new Date().toISOString());
     janela.close();
-    avisar("Backup feito. Guarde o arquivo em lugar seguro");
+    avisar(recado);
     mostrarLista();
     if (location.hash === "#/ajustes") mostrarAjustes();
   },
