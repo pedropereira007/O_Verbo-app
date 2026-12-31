@@ -8,6 +8,7 @@ const TRACOS = {
   grade: "M4 4h6.500v6.500H4zM13.500 4H20v6.500h-6.500zM4 13.500h6.500V20H4zM13.500 13.500H20V20h-6.500z",
   fora: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   lapis: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", relogio: "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 8v4l3 2", baixo: "M7 10l5 5 5-5",
+  pontos: "M5.500 12h.010M12 12h.010M18.500 12h.010",
   filtro: "M4 7h16M7 12h10M10 17h4",
   fixar: "M9 4h6l-1 6 3 4H7l3-4zM12 14v6",
   mais: "M12 5v14M5 12h14", busca: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4", voltar: "M15 5l-7 7 7 7",

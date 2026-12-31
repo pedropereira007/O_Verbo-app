@@ -25,7 +25,7 @@ const PAGINAS = [["estudos", "livro", "Estudos"], ["anotacoes", "nota", "Anotaç
 
 // o topo é o mesmo em todas as telas: nome e, no canto, só o que muda o que se vê ali
 const botaoTopo = (acao, desenho, nome, ligado) => `<button class="so-icone${ligado ? " ligado" : ""}" data-acao="${acao}" aria-label="${nome}">${icone(desenho)}</button>`;
-const topo = (nome, botoes = "") => `<header><h1>${nome}</h1><div class="icones">${botoes}</div></header>`;
+const topo = (nome, botoes = "", total = "") => `<header class="alto"><div><h1>${nome}</h1>${total}</div>${botoes ? `<div class="icones">${botoes}</div>` : ""}</header>`;
 const campoBusca = (id, valor, dica, nome) => `<label class="busca">${icone("busca")}<input id="${id}" type="search" value="${e(valor)}" placeholder="${dica}" aria-label="Pesquisar em ${nome}" autocomplete="off"></label>`;
 const botaoDaLupa = (acao, aberta) => `<button class="so-icone${aberta ? " ligado" : ""}" data-acao="${acao}" aria-expanded="${aberta}" aria-label="${aberta ? "Fechar a pesquisa" : "Pesquisar"}">${icone(aberta ? "mais" : "busca", aberta ? "fecha" : "")}</button>`;
 const etiquetaFiltro = (acao, nome) => `<button class="ativo" data-acao="${acao}" aria-label="Tirar o filtro ${nome}">${nome}${icone("mais", "fecha")}</button>`;
@@ -108,12 +108,34 @@ document.addEventListener("keydown", ev => {
 });
 
 const chips = lista => lista.map(x => `<em>${e(x)}</em>`).join("");
-// o cartão abre o estudo; ao lado ficam o alfinete e, nos prontos, o Ministrar
-const cartao = s => `<div class="item"><a class="cartao" href="#/estudo/${e(s.id)}" ${s.id === atual?.id ? 'aria-current="true"' : ""}>
-  ${icone("livro", s.pronto ? "certo" : "andando")}<span><b>${e(s.titulo.trim() || "Sem título")}${s.pronto ? icone("certo", "certo") : ""}</b>
-  <small>${e([s.base.trim(), s.pronto ? "pronto" : "em andamento"].filter(Boolean).join(", "))}</small>${chips(s.etiquetas)}${Object.keys(s.guias || {}).length ? `<small class="tem-guia">Guia corrigido: ${new Intl.ListFormat("pt-BR").format(Object.keys(s.guias))} min</small>` : ""}</span></a>
-  <button class="fixar" data-fixar="${e(s.id)}" aria-pressed="${!!s.fixado}" aria-label="${e(`${s.fixado ? "Soltar do topo" : "Fixar no topo"}: ${s.titulo.trim() || "Sem título"}`)}">${icone("fixar")}</button>
-  ${s.pronto && s.blocos.length ? `<a class="ja" href="#/ministrar/${e(s.id)}/${tempoDe(s)}/lista">${icone("comecar")}Ministrar<small>${tempoDe(s)} min</small></a>` : ""}</div>`;
+// título, texto bíblico, começo do estudo e situação; o que se faz com ele fica nos três pontinhos
+function cartao(s) {
+  const nome = s.titulo.trim() || "Sem título", guias = Object.keys(s.guias || {});
+  // a prévia é o texto; quando só há tópicos, mostra os nomes deles
+  const linhas = topicos => textoDe(s.blocos.filter(b => (b.t === "h") === topicos)).split("\n").map(x => x.trim()).filter(Boolean);
+  const previa = (linhas(false).join(" ") || linhas(true).join(" · ")).slice(0, 200);
+  const d = new Date(s.mudado), perto = ["Hoje", "Ontem"].includes(grupoDaData(s.mudado));
+  const quando = perto ? d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("pt-BR", { day: "numeric", month: "short" }).replace(" de ", " ").replace(".", "");
+  return `<div class="item"><a class="cartao" href="#/estudo/${e(s.id)}" ${s.id === atual?.id ? 'aria-current="true"' : ""}>
+    <b>${s.fixado ? icone("fixar") : ""}${e(nome)}</b>${s.base.trim() ? `<small class="onde">${e(s.base.trim())}</small>` : ""}${previa ? `<small class="previa">${e(previa)}</small>` : ""}
+    <span class="pe"><small class="${s.pronto ? "esta-pronto" : ""}">${s.pronto ? "Pronto" : "Em andamento"}</small><small>${quando}</small>${guias.length ? `<small>Guia de ${new Intl.ListFormat("pt-BR").format(guias)} min</small>` : ""}${chips(s.etiquetas)}</span></a>
+    <button class="mais-acoes" data-opcoes="${e(s.id)}" aria-label="${e(`Opções: ${nome}`)}">${icone("pontos")}</button>
+    ${s.pronto && s.blocos.length ? `<a class="ja" href="#/ministrar/${e(s.id)}/${tempoDe(s)}/lista">${icone("comecar")}Ministrar<small>${tempoDe(s)} min</small></a>` : ""}</div>`;
+}
+async function opcoesDoEstudo(botao) {
+  const id = botao.dataset.opcoes, s = await ler(id);
+  if (!s) return;
+  const v = await escolherFiltro("Opções do estudo", [["fixar", s.fixado ? "Soltar do topo" : "Fixar no topo", "", "fixar"], ["pronto", s.pronto ? "Ainda em andamento" : "Marcar como pronto", "", "certo"], ["excluir", "Excluir", "", "lixeira"]], "", botao);
+  if (v === "fixar") {
+    await guardarAjuste(id, x => { if (s.fixado) delete x.fixado; else x.fixado = true; });
+    avisar(s.fixado ? "Solto do topo" : "Fixado no topo");
+  } else if (v === "pronto") {
+    await guardarAjuste(id, x => { x.pronto = !s.pronto; });
+    if (atual?.id === id && $('[role="switch"]')) marcarPronto();
+    avisar(s.pronto ? "De volta para em andamento" : "Pronto para ministrar");
+  } else if (v === "excluir") return void await excluirItem(atual?.id === id ? atual : s, "estudos");
+  lista.querySelector(`[data-opcoes="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
 
 // sem título, a primeira linha faz esse papel
 // as anotações vêm em grupos por data, com o dia no lugar do ícone
@@ -148,7 +170,7 @@ const modelo = () => lembrar.ler("verbo-modelo") === "grade" ? "grade" : "lista"
 // menu leve que sai do botão: cada opção é [valor, nome, observação ou quantidade]
 async function escolherFiltro(titulo, opcoes, escolhido, botao = $(`[data-acao^="filtrar"]`)) {
   const r = botao.getBoundingClientRect(), largura = 236, x = r.right - largura >= 12 ? r.right - largura : Math.max(12, r.left);
-  const espera = abrirJanela(opcoes.map(([v, n, q]) => `<button value="${v}" ${v === escolhido ? 'aria-current="true"' : ""}><i>${v === escolhido ? icone("certo") : ""}</i><span>${n}${typeof q === "string" ? `<small>${q}</small>` : ""}</span>${typeof q === "number" ? `<small>${q}</small>` : ""}</button>`).join(""));
+  const espera = abrirJanela(opcoes.map(([v, n, q, desenho]) => `<button value="${v}" ${v === escolhido ? 'aria-current="true"' : ""}${v === "excluir" ? ' class="perigo"' : ""}><i>${desenho ? icone(desenho) : v === escolhido ? icone("certo") : ""}</i><span>${n}${q && typeof q === "string" ? `<small>${q}</small>` : ""}</span>${typeof q === "number" ? `<small>${q}</small>` : ""}</button>`).join(""));
   janela.classList.add("filtro");
   janela.setAttribute("aria-label", titulo);
   janela.style.cssText = `margin:${Math.round(r.bottom + 6)}px auto auto ${Math.round(x)}px;width:${largura}px;max-height:${Math.round(Math.max(150, innerHeight - r.bottom - 18))}px`;
@@ -173,7 +195,7 @@ function montarLista() {
   const nota = ehNota(), aberta = lupa[secao] || !!filtro[secao], grade = modelo() === "grade", situacao = SITUACOES.find(([v]) => v === filtro.situacao);
   const botaoLupa = botaoDaLupa("lupa", aberta);
   lista.innerHTML = topo(nota ? "Anotações" : "Estudos", nota ? botaoLupa
-    : botaoTopo("modelo", grade ? "lista" : "grade", grade ? "Mostrar em lista" : "Mostrar em grade") + botaoLupa + botaoTopo("filtrar", "filtro", "Filtrar os estudos", filtro.situacao !== "todos"))
+    : botaoTopo("modelo", grade ? "lista" : "grade", grade ? "Mostrar em lista" : "Mostrar em grade") + botaoLupa + botaoTopo("filtrar", "filtro", "Filtrar os estudos", filtro.situacao !== "todos"), `<p id="total"></p>`)
     + (aberta ? campoBusca("busca", filtro[secao], nota ? "Palavra ou assunto" : "Tema, palavra ou versículo", nota ? "Anotações" : "Estudos") : "")
     + (!nota && filtro.situacao !== "todos" ? etiquetaFiltro("limparFiltro", situacao[1]) : "") + `<div id="cartoes"></div>`;
 }
@@ -199,6 +221,7 @@ async function mostrarLista() {
   const palavras = semAcento(filtro[secao]).split(/\s+/).filter(Boolean);
   const textoTodo = s => semAcento((nota ? [s.titulo, s.texto] : [s.titulo, s.base, ...s.etiquetas, textoDe(s.blocos)]).join(" "));
   const achados = tudo.filter(s => (nota || filtro.situacao === "todos" || s.pronto === (filtro.situacao === "prontos")) && palavras.every(p => textoTodo(s).includes(p)));
+  $("#total").textContent = !tudo.length ? "" : `${achados.length < tudo.length ? `${achados.length} de ` : ""}${nota ? conta(tudo.length, "anotação", "anotações") : conta(tudo.length, "estudo", "estudos")}`;
   $("#cartoes").innerHTML = (filtro[secao] ? "" : aviso) + ((nota ? emGruposDeData(achados, linhaNota) : modelo() === "grade" ? achados.map(cartao).join("") : emGruposDeData(achados, cartao)) || (tudo.length
     ? `<p class="vazio">${nota ? "Nenhuma anotação com essa busca." : filtro.estudos ? "Nenhum estudo com essa busca." : "Nenhum estudo aqui ainda."}</p>`
     : nota ? `<div class="vazio">${icone("nota")}<p>Guarde aqui ideias, frases do culto e o que quer pesquisar depois.</p><a class="botao" href="#/nova">Escrever anotação</a></div>`
@@ -741,6 +764,21 @@ async function procurarNovidade() {
   efeitos.entrar(); efeitos.entrou();
 }
 
+async function excluirItem(alvo, gaveta) {
+  const nota = gaveta === "anotacoes";
+  if (!await perguntar(nota ? "Excluir esta anotação?" : "Excluir este estudo?", `${nota ? "Ela será apagada" : "Ele será apagado"} deste aparelho. Dá para desfazer só nos 10 segundos seguintes.`, "Excluir")) return;
+  const aberto = atual?.id === alvo.id;
+  if (aberto) { clearTimeout(pendente); pendente = 0; atual = null; }
+  await fila;
+  await apagar(alvo.id, gaveta);
+  if (aberto) location.hash = `#/${gaveta}`; else await mostrarLista();
+  avisar(nota ? "Anotação excluída" : "Estudo excluído", alvo.guardado && (async () => {
+    try { await gravar(structuredClone(alvo), gaveta); } catch { return avisar("Não consegui trazer de volta."); }
+    await mostrarLista();
+    avisar(nota ? "Anotação de volta" : "Estudo de volta");
+  }));
+}
+
 const ACOES = {
   lupa() {
     const abrir = !(lupa[secao] || filtro[secao]);
@@ -907,20 +945,7 @@ const ACOES = {
     location.hash = `#/estudo/${id}`;
     avisar("Estudo criado. A anotação continua guardada");
   },
-  async excluir() {
-    voz.largar();
-    const alvo = atual, gaveta = secao, nota = ehNota();
-    if (!await perguntar(nota ? "Excluir esta anotação?" : "Excluir este estudo?", `${nota ? "Ela será apagada" : "Ele será apagado"} deste aparelho. Dá para desfazer só nos 10 segundos seguintes.`, "Excluir")) return;
-    clearTimeout(pendente); pendente = 0; atual = null;
-    await fila;
-    await apagar(alvo.id, gaveta);
-    location.hash = `#/${gaveta}`;
-    avisar(nota ? "Anotação excluída" : "Estudo excluído", alvo.guardado && (async () => {
-      try { await gravar(structuredClone(alvo), gaveta); } catch { return avisar("Não consegui trazer de volta."); }
-      await mostrarLista();
-      avisar(nota ? "Anotação de volta" : "Estudo de volta");
-    }));
-  },
+  async excluir() { voz.largar(); await excluirItem(atual, secao); },
 };
 
 document.addEventListener("click", ev => {
@@ -934,14 +959,8 @@ document.addEventListener("click", ev => {
   const verso = ev.target.closest("[data-verso]");
   if (verso && getSelection().isCollapsed) marcarVerso(verso);
   if (acao) ACOES[acao.dataset.acao]();
-  const alfinete = ev.target.closest("[data-fixar]");
-  if (alfinete) {
-    const id = alfinete.dataset.fixar, fixar = alfinete.getAttribute("aria-pressed") !== "true";
-    guardarAjuste(id, s => { if (fixar) s.fixado = true; else delete s.fixado; }).then(() => {
-      lista.querySelector(`[data-fixar="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
-      avisar(fixar ? "Fixado no topo" : "Solto do topo");
-    });
-  }
+  const pontos = ev.target.closest("[data-opcoes]");
+  if (pontos) opcoesDoEstudo(pontos);
 });
 document.addEventListener("input", ev => {
   if (ev.target.id === "busca") { filtro[secao] = ev.target.value; mostrarLista(); }
