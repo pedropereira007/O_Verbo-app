@@ -14,7 +14,7 @@ export function abrir(chave, minutos, aoMudar) {
   if (estado?.chave !== chave || estado.total !== total) estado = { chave, total, resta: total, fim: 0 };
   pintar = aoMudar;
   clearInterval(tique);
-  tique = setInterval(() => { if (estado.fim) pintar(); }, 250);
+  tique = setInterval(() => pintar?.(), 250);
   acordado();
   pintar();
 }
