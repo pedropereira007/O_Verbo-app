@@ -81,7 +81,7 @@ addEventListener("pagehide", salvar);
 function mostrarMenu(pagina) {
   const antes = menu.querySelector(".bolha")?.getBoundingClientRect();
   menu.innerHTML = `<h1>O Verbo</h1>${PAGINAS.map(([id, i, nome]) =>
-    `<a href="#/${id}" ${id === pagina ? 'aria-current="page"><span class="bolha"></span' : ""}><i>${id === pagina ? iconeCheio(i) : icone(i)}</i>${nome}</a>`).join("")}
+    `<a href="#/${id}" ${id === pagina ? 'aria-current="page"><span class="bolha"></span' : ""}><i>${id === pagina ? iconeCheio(i) : icone(i)}</i>${nome}${id === "ajustes" ? `<em class="sino" role="img" aria-label="Nova atualização">${icone("sino")}</em>` : ""}</a>`).join("")}
     <div class="leque"><div class="opcoes" role="group" aria-label="O que criar">${CRIAR.map(([rota, i, nome]) => `<a href="#/${rota}"><span>${nome}</span><i>${icone(i)}</i></a>`).join("")}</div>
     <button class="novo" data-acao="criar" aria-label="Criar" aria-expanded="false">${icone("mais")}<span>Novo</span></button></div>`;
   efeitos.porNoCanto(menu.querySelector(".leque"));
@@ -687,7 +687,7 @@ async function mostrarAjustes() {
   const escolha = id => { const a = AJUSTES[id]; return `<button data-ajuste="${id}" aria-haspopup="dialog">${miolo(a.desenho(), a.nome, a.opcoes.find(([v]) => v === String(a.atual()))?.[1] ?? "", icone("escolher"))}</button>`; };
   const acao = (id, desenho, nome) => `<button data-acao="${id}">${miolo(desenho, nome, "", icone("voltar", "vira"))}</button>`;
   tela.innerHTML = `${topo("Ajustes")}
-    <div class="sobre"><img src="icones/icone-192.png" alt="" decoding="sync"><p><b>O Verbo</b><span class="fonte">Versão ${VERSAO}</span></p></div>
+    <div class="sobre"><img src="icones/icone-192.png" alt="" decoding="sync"><p><b>O Verbo</b><span class="fonte">Versão ${VERSAO}</span></p><button data-acao="atualizar">Nova atualização</button></div>
     <section class="ajuste"><h2>Aparência</h2><div>${escolha("tema")}${escolha("escrita")}<p class="exemplo">O Senhor é o meu pastor; nada me faltará.<small>Salmos 23:1</small></p></div>
       <small>O tamanho vale para estudos, guia, anotações e Bíblia. A tela Ministrar tem o tamanho dela, no canto de baixo.</small></section>
     <section class="ajuste"><h2>Bíblia</h2><div>${escolha("traducao")}</div>
@@ -751,28 +751,32 @@ $("#arquivo").addEventListener("change", ev => {
   if (arquivo) restaurar(arquivo);
 });
 
-// ---- abrir sem internet e avisar de versão nova
-let trocando = false, depois = false, registro;
+// ---- abrir sem internet e avisar de versão nova: sininho na engrenagem e botão no alto dos Ajustes
+let trocando = false, registro;
+function mostrarNovidade() {
+  const nova = trocando ? "trocando" : registro?.waiting && navigator.serviceWorker.controller ? "sim" : "";
+  document.body.dataset.nova = nova;
+  const botao = $(".sobre button");
+  if (botao) { botao.textContent = trocando ? "Atualizando…" : "Nova atualização"; botao.disabled = trocando; }
+}
+menu.addEventListener("animationend", ev => { if (ev.animationName === "tocar") document.body.classList.add("tocou"); }); // balança uma vez só, não a cada tela
 async function prepararSemInternet() {
   if (!("serviceWorker" in navigator)) return;
   const reg = registro = await navigator.serviceWorker.register("sw.js");
-  const mostrar = () => { $("#atualizar").hidden = depois || !(reg.waiting && navigator.serviceWorker.controller); };
-  $("#atualizar .depois").innerHTML = icone("mais");
-  mostrar();
-  reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", mostrar));
+  mostrarNovidade();
+  const seguir = () => reg.installing?.addEventListener("statechange", mostrarNovidade);
+  seguir();
+  reg.addEventListener("updatefound", seguir);
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (trocando) location.reload(); });
-  const andando = sim => {
-    $("#atualizar").classList.toggle("trocando", sim);
-    $("#atualizar span").textContent = sim ? "Atualizando…" : "Pronta para usar";
-  };
+  // o app do celular fica dias aberto por trás: ao voltar para ele, procura de novo
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => { /* sem internet */ }); });
   ACOES.atualizar = async () => {
     if (trocando) return;
     await salvar();
-    trocando = true; andando(true);
+    trocando = true; mostrarNovidade();
     reg.waiting?.postMessage("atualizar");
-    setTimeout(() => { trocando = false; andando(false); mostrar(); }, 10000); // se não trocou, dá para tentar de novo
+    setTimeout(() => { trocando = false; mostrarNovidade(); }, 10000); // se não trocou, dá para tentar de novo
   };
-  ACOES.depois = () => { depois = true; mostrar(); }; // volta na próxima vez que o app abrir
 }
 // puxar a tela procura uma versão nova e, se houver, já troca; os estudos estão no aparelho, então a lista só é lida de novo
 async function procurarNovidade() {
