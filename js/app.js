@@ -9,6 +9,7 @@ import * as relogio from "./relogio.js";
 import * as voz from "./voz.js";
 import * as viva from "./viva.js";
 import * as backup from "./backup.js";
+import * as efeitos from "./efeitos.js";
 import { VERSAO } from "./versao.js";
 
 const $ = s => document.querySelector(s);
@@ -83,6 +84,7 @@ function mostrarMenu(pagina) {
     `<a href="#/${id}" ${id === pagina ? 'aria-current="page"><span class="bolha"></span' : ""}><i>${icone(i)}</i>${nome}</a>`).join("")}
     <div class="leque"><div class="opcoes" role="group" aria-label="O que criar">${CRIAR.map(([rota, i, nome]) => `<a href="#/${rota}"><span>${nome}</span><i>${icone(i)}</i></a>`).join("")}</div>
     <button class="novo" data-acao="criar" aria-label="Criar" aria-expanded="false">${icone("mais")}<span>Novo</span></button></div>`;
+  efeitos.porNoCanto(menu.querySelector(".leque"));
   const bolha = menu.querySelector(".bolha"), dx = antes?.width && bolha ? antes.left - bolha.getBoundingClientRect().left : 0;
   if (Math.abs(dx) < 2 || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
   bolha.animate([
@@ -421,6 +423,7 @@ async function abrirBiblia(pagina, livro, n, verso) {
 async function abrirRota() {
   voz.largar();
   await salvar();
+  efeitos.entrar();
   const [, pagina = "estudos", id, tempo, origem] = location.hash.split("/");
   atual = null; corrigindo = false;
   relogio.sair();
@@ -476,6 +479,7 @@ async function abrirRota() {
   }
   await mostrarLista();
   scrollTo(0, 0);
+  efeitos.entrou();
   if (pagina === "capitulo" && leitura.marcados.size) tela.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
   if (pagina === "novo" && id === "roteiro") ACOES.roteiro();
   if (pagina === "nova" && id === "falar") ouvir();
@@ -671,15 +675,28 @@ $("#arquivo").addEventListener("change", ev => {
 });
 
 // ---- abrir sem internet e avisar de versão nova
-let trocando = false;
+let trocando = false, registro;
 async function prepararSemInternet() {
   if (!("serviceWorker" in navigator)) return;
-  const reg = await navigator.serviceWorker.register("sw.js");
+  const reg = registro = await navigator.serviceWorker.register("sw.js");
   const mostrar = () => { $("#atualizar").hidden = !(reg.waiting && navigator.serviceWorker.controller); };
   mostrar();
   reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", mostrar));
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (trocando) location.reload(); });
   ACOES.atualizar = async () => { await salvar(); trocando = true; reg.waiting?.postMessage("atualizar"); };
+}
+// puxar a tela procura uma versão nova e, se houver, já troca; os estudos estão no aparelho, então a lista só é lida de novo
+async function procurarNovidade() {
+  if (document.body.dataset.pagina === "estudos") await mostrarLista();
+  const giro = new Promise(ok => setTimeout(ok, 800)); // tempo de a roda ser vista
+  try {
+    await Promise.race([registro?.update(), new Promise((_, nao) => setTimeout(nao, 8000))]); // com sinal ruim, desiste
+    const nova = registro?.installing;
+    if (nova) await new Promise(ok => { nova.addEventListener("statechange", ok, { once: true }); setTimeout(ok, 15000); });
+    if (registro?.waiting && navigator.serviceWorker.controller) return void await ACOES.atualizar();
+  } catch { /* sem internet: a roda só some */ }
+  await giro;
+  efeitos.entrar(); efeitos.entrou();
 }
 
 const ACOES = {
@@ -901,6 +918,8 @@ document.addEventListener("drop", ev => { if (ev.target.closest?.("#texto")) ev.
 // uma aba antiga aberta segura os dados; ao fechar, esta continua sozinha
 document.addEventListener("outra-aba", () => { tela.innerHTML = `<p class="vazio">Feche as outras abas do Verbo para continuar aqui.</p>`; document.body.dataset.pagina = "escrituras"; });
 montarLista();
+efeitos.arrastarMais(menu, () => abrirLeque(false));
+efeitos.puxarParaAtualizar(() => ["estudos", "escrituras"].includes(document.body.dataset.pagina) && !document.querySelector("dialog[open], .leque.aberto"), procurarNovidade);
 addEventListener("hashchange", abrirRota);
 prepararSemInternet().catch(() => { /* sem isso o app funciona, só não abre offline */ });
 abrirRota().catch(() => avisar("Não consegui abrir os estudos guardados neste navegador.")).finally(() => $("#abertura").remove());
