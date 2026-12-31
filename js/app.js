@@ -1,6 +1,6 @@
 import { todos, ler, gravar, gravarVarios, apagar } from "./guardar.js";
 import { icone, iconeCheio } from "./icones.js";
-import { semAcento, protegido as e, textoDe, lerBlocos, montarBlocos, criarVersiculo, paragrafoVazio } from "./texto.js";
+import { semAcento, protegido as e, NOMES, htmlSinal, textoDe, lerBlocos, montarBlocos, criarVersiculo, paragrafoVazio } from "./texto.js";
 import { lerReferencia, LIVROS } from "./biblia.js";
 import * as editor from "./editor.js";
 import * as escrituras from "./escrituras.js";
@@ -103,7 +103,7 @@ function abrirLeque(sim) {
   (sim ? l.querySelector(".opcoes a") : l.querySelector(".novo")).focus({ preventScroll: true });
 }
 document.addEventListener("keydown", ev => {
-  if (ev.key === "Escape") abrirLeque(false);
+  if (ev.key === "Escape") { abrirLeque(false); abrirPaleta(false); }
   if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches?.("[data-verso]")) { ev.preventDefault(); marcarVerso(ev.target); }
 });
 
@@ -380,7 +380,7 @@ function mostrarEstudo(s) {
       <button data-acao="etiquetas"><i>${icone("etiqueta")}</i><b>Etiquetas</b><span id="etiquetas"></span>${icone("voltar", "vira")}</button>
       <button class="apagar" data-acao="excluir"><i>${icone("lixeira")}</i><b>Excluir estudo</b></button></div></section>
     <div id="barra" role="toolbar" aria-label="Formatar o texto">${BARRA.map(([a, i, n, liga]) =>
-      `<button data-acao="${a}" ${liga ? 'aria-pressed="false"' : ""}>${icone(i)}${n}</button>`).join("")}</div>`;
+      `<button data-acao="${a}" ${liga ? 'aria-pressed="false"' : ""}>${icone(i)}${n}</button>`).join("")}${PALETA}</div>`;
   editor.esquecer();
   $("#titulo").value = s.titulo;
   $("#base").value = s.base;
@@ -391,6 +391,22 @@ function mostrarEstudo(s) {
 }
 const COMECOS = [["versiculo", "escritura", "Colocar o versículo", "O texto que deu origem ao estudo"], ["topico", "topico", "Abrir um tópico", "Uma ideia principal, para desenvolver embaixo"], ["roteiro", "lista", "Usar um roteiro", "Contexto, o que o texto diz, o que aprendo e como aplicar"]];
 const ROTEIRO = ["Contexto", "O que o texto diz", "O que aprendo", "Como aplicar"];
+// cores e sinais: a mesma janelinha no estudo e na correção do guia
+const PALETA = `<div class="paleta" role="group" aria-label="Cores e sinais" hidden>
+  <span>Destacar</span>${[1, 2, 3, 4].map(n => `<button data-pintar="${n}" aria-label="Destacar de ${n === 4 ? "rosa" : NOMES[n]}"><mark data-cor="${n}">A</mark></button>`).join("")}<button data-pintar="0" aria-label="Tirar a cor">${icone("mais", "fecha")}</button>
+  ${[["●", "Bolinha"], ["➜", "Seta"]].map(([s, nome]) => `<span>${nome}</span>${[11, 12, 13, 14].map(n => `<button data-por="${s}" data-tinta="${n}" aria-label="${nome} ${NOMES[n - 10].replace(/o$/, "a")}">${htmlSinal(s, n)}</button>`).join("")}<b></b>`).join("")}</div>`;
+function abrirPaleta(sim) {
+  const p = $(".paleta");
+  if (!p) return;
+  p.hidden = !sim;
+  $('[data-acao="destacar"]').setAttribute("aria-expanded", sim);
+}
+function usarPaleta(b) {
+  if (b.dataset.por) editor.porSinal(b.dataset.por, b.dataset.tinta);
+  else if (!editor.destacar(+b.dataset.pintar)) return avisar("Selecione primeiro a frase que quer pintar"); // fica aberta, para escolher a frase
+  abrirPaleta(false);
+  if (corrigindo) guardarCorrecao(); else { marcarVazio(); mudou(); }
+}
 const BARRA = [["topico", "topico", "Tópico", 1], ["versiculo", "escritura", "Versículo"], ["destacar", "destaque", "Destacar"], ["lista", "lista", "Lista", 1], ["etiquetas", "etiqueta", "Etiqueta"]];
 const marcarVazio = () => $("#texto").classList.toggle("sem-texto", !$("#texto").textContent.trim() && !$("#texto").querySelector("h2, li"));
 const marcarEtiquetas = () => { $("#etiquetas").innerHTML = chips(atual.etiquetas) || "nenhuma"; };
@@ -876,7 +892,7 @@ const ACOES = {
     montarBlocos(caixa, guiaDe(atual, minutos));
     $("#guia .recado, #guia .dica")?.remove();
     caixa.closest(".papel").insertAdjacentHTML("beforebegin", `<p class="dica fora">Mude, apague ou acrescente. O estudo continua como está.</p>`);
-    $(".flutua").outerHTML = `<div class="rodape"><span id="situacao" role="status"></span><button class="cheio" data-acao="corrigirGuia">Concluir</button></div>`;
+    $(".flutua").outerHTML = `<div class="rodape"><span id="situacao" role="status"></span><button data-acao="destacar" aria-expanded="false">${icone("destaque")}Destacar</button>${PALETA}<button class="cheio" data-acao="corrigirGuia">Concluir</button></div>`;
     $('[data-acao="escolherTempo"]').disabled = true;
     for (const b of tela.querySelectorAll("header button.so-icone")) b.style.visibility = "hidden";
     caixa.focus({ preventScroll: true });
@@ -948,7 +964,7 @@ const ACOES = {
   },
   topico() { editor.topico(); marcarVazio(); mudou(); },
   lista() { editor.lista(); marcarVazio(); mudou(); },
-  destacar() { if (editor.destacar()) mudou(); else avisar("Selecione a frase que quer destacar"); },
+  destacar() { abrirPaleta($(".paleta").hidden); },
   async versiculo() {
     const alvo = atual, v = await janelaVersiculo();
     if (v.escolha !== "sim" || atual !== alvo) return;
@@ -987,6 +1003,8 @@ document.addEventListener("click", ev => {
   if (msg) { ev.preventDefault(); abrirMensagem(msg.href, msg.dataset.mensagem); }
   const verso = ev.target.closest("[data-verso]");
   if (verso && getSelection().isCollapsed) marcarVerso(verso);
+  const tinta = ev.target.closest(".paleta button");
+  if (tinta) usarPaleta(tinta);
   if (acao) ACOES[acao.dataset.acao]();
   const pontos = ev.target.closest("[data-opcoes]");
   if (pontos) opcoesDoEstudo(pontos);
