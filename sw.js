@@ -1,6 +1,6 @@
 // Guarda o programa no aparelho para abrir sem internet. Não guarda nem envia os estudos.
 // Ao publicar uma mudança, aumentar a versão aqui e em js/versao.js.
-const VERSAO = "verbo-2.21.0";
+const VERSAO = "verbo-2.22.0";
 const ARQUIVOS = ["./", "index.html", "estilo.css", "letra/nunito.woff2", "manifest.webmanifest", "js/tema.js", "js/app.js", "js/versao.js", "js/guardar.js", "js/icones.js", "js/texto.js", "js/biblia.js", "js/editor.js", "js/efeitos.js", "js/escrituras.js", "js/backup.js", "js/guia.js", "js/relogio.js", "js/voz.js", "js/viva.js", "icones/icone-180.png", "icones/icone-192.png", "icones/icone-512.png"];
 // a Bíblia é grande e não muda: fica em um lugar só dela, para não ser baixada de novo a cada versão
 const BIBLIA = "biblia-viva-1", TEXTO = "biblia/nova-biblia-viva.json";

@@ -394,7 +394,8 @@ const ROTEIRO = ["Contexto", "O que o texto diz", "O que aprendo", "Como aplicar
 // cores e sinais: a mesma janelinha no estudo e na correção do guia
 const PALETA = `<div class="paleta" role="group" aria-label="Cores e sinais" hidden>
   <span>Destacar</span>${[1, 2, 3, 4].map(n => `<button data-pintar="${n}" aria-label="Destacar de ${n === 4 ? "rosa" : NOMES[n]}"><mark data-cor="${n}">A</mark></button>`).join("")}<button data-pintar="0" aria-label="Tirar a cor">${icone("mais", "fecha")}</button>
-  ${[["●", "Bolinha"], ["➜", "Seta"]].map(([s, nome]) => `<span>${nome}</span>${[11, 12, 13, 14].map(n => `<button data-por="${s}" data-tinta="${n}" aria-label="${nome} ${NOMES[n - 10].replace(/o$/, "a")}">${htmlSinal(s, n)}</button>`).join("")}<b></b>`).join("")}</div>`;
+  ${[["●", "Bolinha"], ["➜", "Seta"]].map(([s, nome]) => `<span>${nome}</span>${[11, 12, 13, 14].map(n => `<button data-por="${s}" data-tinta="${n}" aria-label="${nome} ${NOMES[n - 10].replace(/o$/, "a")}">${htmlSinal(s, n)}</button>`).join("")}<b></b>`).join("")}
+  <span>Visto</span>${["✅", "☑️", "✔️"].map((s, n) => `<button data-por="${s}" aria-label="Visto ${["verde", "azul", "simples"][n]}"><b class="emoji">${s}</b></button>`).join("")}</div>`;
 function abrirPaleta(sim) {
   const p = $(".paleta");
   if (!p) return;
@@ -402,7 +403,7 @@ function abrirPaleta(sim) {
   $('[data-acao="destacar"]').setAttribute("aria-expanded", sim);
 }
 function usarPaleta(b) {
-  if (b.dataset.por) editor.porSinal(b.dataset.por, b.dataset.tinta);
+  if (b.dataset.por) editor.porSinal(b.dataset.por, +b.dataset.tinta || 0);
   else if (!editor.destacar(+b.dataset.pintar)) return avisar("Selecione primeiro a frase que quer pintar"); // fica aberta, para escolher a frase
   abrirPaleta(false);
   if (corrigindo) guardarCorrecao(); else { marcarVazio(); mudou(); }

@@ -1,5 +1,5 @@
 // Botões que ficam junto do texto do estudo.
-import { CORES, htmlSinal, criarVersiculo, paragrafoVazio } from "./texto.js";
+import { CORES, VISTO, htmlSinal, criarVersiculo, paragrafoVazio } from "./texto.js";
 
 const campo = () => document.querySelector("#texto");
 let ultima = null;
@@ -54,7 +54,7 @@ export function destacar(cor) {
   return true;
 }
 
-// bolinha ou seta colorida onde está o cursor
+// bolinha ou seta colorida, ou o emoji de visto (sem marca), onde está o cursor
 export function porSinal(sinal, marca) {
   voltarAoTexto();
   const c = campo(), r = getSelection().getRangeAt(0).cloneRange();
@@ -74,13 +74,15 @@ export function porSinal(sinal, marca) {
     r.collapse(true);
   }
   const caixa = document.createElement("template"), espaco = document.createTextNode("\u00a0");
-  caixa.innerHTML = htmlSinal(sinal, marca, ' contenteditable="false"');
+  caixa.innerHTML = marca ? htmlSinal(sinal, marca, ' contenteditable="false"') : sinal;
   r.insertNode(espaco);
   r.insertNode(caixa.content.firstChild);
   if (espaco.nextSibling?.nodeName === "BR" && !espaco.nextSibling.nextSibling) espaco.nextSibling.remove();
   getSelection().collapse(espaco, 1);
   const p = acima("p"), primeiro = p && [...p.childNodes].find(n => n.textContent.trim());
-  p?.classList.toggle("com-sinal", !!primeiro?.dataset?.sinal);
+  const visto = VISTO.test(primeiro?.textContent.trim()[0]);
+  p?.classList.toggle("com-sinal", visto || !!primeiro?.dataset?.sinal);
+  p?.classList.toggle("com-visto", visto);
 }
 
 export function porVersiculo(referencia, texto, traducao) {

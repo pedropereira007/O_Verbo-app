@@ -12,7 +12,12 @@ export const NOMES = ["", "amarelo", "verde", "azul", "vermelho"];
 export const ehSinal = marca => marca > 10;
 export const marcaValida = (texto, m) => Number.isInteger(m) && (m >= 1 && m <= 4 || m >= 11 && m <= 14 && /^[●➜]+$/.test(texto)) ? m : 0;
 export const htmlSinal = (s, marca, solto = "") => `<i class="sinal${s === "➜" ? " seta" : ""}" data-sinal="${marca}"${solto}>${s}</i>`;
-export const comecaComSinal = x => ehSinal(x.find(p => p[0].trim())?.[1]);
+// ✅ ☑️ ✔️ são emojis comuns, guardados como texto; também valem quando vêm do teclado
+export const VISTO = /[\u2705\u2611\u2714]/;
+export const classeDoSinal = x => {
+  const p = x.find(p => p[0].trim());
+  return ehSinal(p?.[1]) ? "com-sinal" : p && VISTO.test(p[0].trim()[0]) ? "com-sinal com-visto" : "";
+};
 const BLOCO = /^(P|DIV|H[1-6]|LI|UL|OL)$/;
 const tipoDe = nome => /^H/.test(nome) ? "h" : nome === "LI" ? "l" : "p";
 
@@ -86,7 +91,7 @@ export function montarBlocos(raiz, blocos) {
       s.textContent = texto;
       el.append(s);
     }
-    if (b.t === "p" && comecaComSinal(b.x)) el.className = "com-sinal";
+    if (b.t === "p" && classeDoSinal(b.x)) el.className = classeDoSinal(b.x);
     if (b.t === "l") { if (!ul) raiz.append(ul = document.createElement("ul")); ul.append(el); }
     else { raiz.append(el); ul = null; }
   }

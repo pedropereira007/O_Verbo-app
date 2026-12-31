@@ -1,5 +1,5 @@
 // Monta o texto guia a partir dos blocos do estudo, só com regras. Não cria nem muda palavras.
-import { protegido as e, TRADUCOES, ehSinal, htmlSinal, comecaComSinal } from "./texto.js";
+import { protegido as e, TRADUCOES, ehSinal, htmlSinal, classeDoSinal, VISTO } from "./texto.js";
 
 export const TEMPOS = [5, 15, 30, 45, 60];
 export const tempoValido = n => Number.isInteger(n) && n >= 1 && n <= 180;
@@ -11,7 +11,7 @@ function cortes(texto) {
   const saida = [];
   for (const m of texto.matchAll(/([.!?…]+)["”'’»)\]]*\s+/g)) {
     const fim = m.index + m[0].length, antes = texto.slice(saida.at(-1) || 0, m.index);
-    if (!/^[●➜\s]*["“'‘«(\[—–-]*\s*[\p{Lu}\d]/u.test(texto.slice(fim))) continue;
+    if (!/^[●➜\u2705\u2611\u2714\uFE0F\s]*["“'‘«(\[—–-]*\s*[\p{Lu}\d]/u.test(texto.slice(fim))) continue;
     if (m[1] === ".") {
       const palavra = antes.match(/[\p{L}.]+$/u)?.[0].toLowerCase();
       if (palavra && (ABREVIADAS.has(palavra) || palavra.length === 1)) continue;
@@ -44,7 +44,7 @@ function fatiar(x, pontos) {
 const texto = x => x.map(p => p[0]).join("");
 export const frases = x => fatiar(x, cortes(texto(x)));
 const maisCurtas = x => texto(x).length <= 160 ? [x] : fatiar(x, [...texto(x).matchAll(/;\s+/g)].map(m => m.index + m[0].length));
-const destacada = f => f.some(p => p[1] && p[0].trim());
+const destacada = f => f.some(p => p[1] && p[0].trim() || VISTO.test(p[0]));
 
 export function gerar(blocos, minutos) {
   const saida = [];
@@ -84,9 +84,9 @@ export const leitura = blocos => blocos.reduce((n, b) => n + (texto(b.x).match(/
 const BOLINHAS = ["🟡", "🟢", "🔵", "🔴"];
 const comEmoji = x => x.map(([t, m]) => ehSinal(m) ? t.replaceAll("●", BOLINHAS[m - 11]).replaceAll("➜", "➡️") : t).join("");
 export const emTexto = (s, blocos) => [[s.titulo.trim(), s.base.trim()].filter(Boolean).join("\n"), ...blocos.map(b => b.t === "h" ? `\n${comEmoji(b.x).toUpperCase()}`
-  : b.t === "v" ? `${b.r}${b.o ? ` (${TRADUCOES[b.o]})` : ""}${texto(b.x) ? `: ${texto(b.x)}` : ""}` : `${comecaComSinal(b.x) ? "" : "• "}${comEmoji(b.x)}`)].filter(Boolean).join("\n").trim();
+  : b.t === "v" ? `${b.r}${b.o ? ` (${TRADUCOES[b.o]})` : ""}${texto(b.x) ? `: ${texto(b.x)}` : ""}` : `${classeDoSinal(b.x) ? "" : "• "}${comEmoji(b.x)}`)].filter(Boolean).join("\n").trim();
 
 const comMarca = x => x.map(([t, m]) => ehSinal(m) ? [...t].map(s => htmlSinal(s, m)).join("") : m ? `<mark data-cor="${m}">${e(t)}</mark>` : e(t)).join("");
 export const mostrar = blocos => blocos.map(b => b.t === "h" ? `<h2>${comMarca(b.x)}</h2>`
   : b.t === "v" ? `<div class="versiculo parado"><b>${e(b.r)}${b.o ? `<i>${TRADUCOES[b.o]}</i>` : ""}</b>${texto(b.x) ? `<span>${e(texto(b.x))}</span>` : ""}</div>`
-  : `<p${comecaComSinal(b.x) ? ' class="com-sinal"' : ""}>${comMarca(b.x)}</p>`).join("");
+  : `<p class="${classeDoSinal(b.x)}">${comMarca(b.x)}</p>`).join("");
